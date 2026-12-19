@@ -218,6 +218,8 @@ An authenticated owner can also send a test heartbeat to a paired simulated devi
 
 The [gateway setup and protocol guide](hardware-bridge/README.md) covers radio enrollment, the serial host bridge, and the simulated two-radio test. The gateway stores device telemetry and heartbeats and forwards saved hazards to nearby radios. Its outbox retries pending alerts and confirms receipt only after the intended radio acknowledges them.
 
+For the **Live Feed**, follow the [camera publisher setup](hardware-bridge/README.md#esp32-camera-snapshots) to use a sample clip or an ESP32-CAM snapshot URL. Apply the latest migration and configure the local YOLO weights to enable detection. The same feed shows the paired truck, last frame, AI status, and disconnect recovery.
+
 To run the integration test, point `DATABASE_URL` at a disposable PostgreSQL database, apply the migrations, and run `python -m pytest tests` from `backend/` with `RUN_DATABASE_TESTS=1`.
 
 To run the full two-vehicle simulation check, also set `CAMERA_SAMPLE_VIDEO` to a local copy of the OpenCV sample clip and `YOLO_MODEL_PATH` to the model weights. From `backend/`, run `python -m pytest tests/test_camera_hazards.py -k two_vehicle_simulation -q`. The test follows saved telemetry and advisories through real video inference, hazard acknowledgment and resolution, V2V receipt, and saved driver alerts in one driver session.

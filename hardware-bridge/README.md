@@ -45,3 +45,63 @@ The current topology uses a gateway ESP32 connected to the host over UART and tw
 | Disconnect recovery | With an alert still unacknowledged, disconnect the serial link and restore it before the alert expires. Confirm telemetry resumes, the original pending message is retried with the same ID, and acknowledgment clears it without a duplicate. Repeat with an outage that outlasts the alert and confirm it is not delivered after expiry. |
 
 Capture timestamps, message IDs, and pass or fail results for both devices. Physical acceptance stays pending until these checks have been run on the connected boards. The simulated flow exercises protocol handling, server storage, acknowledgment rules, reconnect, and recipient risk updates.
+## ESP32 camera snapshots
+
+The host camera publisher relays JPEGs over HTTP independently of the ESP-NOW radio bridge. Fleet Guard stores one preview per paired camera and samples a frame for AI analysis at most every five seconds per camera. The Live Feed shows the last capture time and marks a silent feed disconnected after 15 seconds. Camera hazards appear on the Live Map when a telemetry point from the paired truck is available within the 30 seconds preceding the capture.
+
+### Try the camera feed with a sample clip
+
+1. Start the backend and frontend, apply the latest migrations, and install the AI engine with local YOLO weights as described in the [project run guide](../README.md). Open the signed-in dashboard and start a one-vehicle simulation from **Live Map → map tools and simulation**. Leave it running so the truck has a recent location.
+2. Open PowerShell at the repository root. Sign in to the API using the same driver account and enroll a simulated camera for the first vehicle in that simulation.
+
+   ```powershell
+   $api = 'http://127.0.0.1:8000'
+   $login = Invoke-RestMethod "$api/api/v1/auth/login" -Method Post -ContentType 'application/x-www-form-urlencoded' -Body @{
+       username = Read-Host 'Driver email'
+       password = Read-Host 'Driver password' -MaskInput
+   }
+   $headers = @{ Authorization = "Bearer $($login.access_token)" }
+   $vehicle = @(Invoke-RestMethod "$api/api/v1/simulation/snapshot" -Headers $headers)[0]
+   if (-not $vehicle.vehicle_id) { throw 'Start the vehicle simulation first.' }
+
+   $deviceSuffix = [guid]::NewGuid().ToString('N')
+   $camera = Invoke-RestMethod "$api/api/v1/devices" -Method Post -Headers $headers -ContentType 'application/json' -Body (@{
+       device_id = "cam-$deviceSuffix"
+       device_type = 'esp32_cam'
+       vehicle_id = $vehicle.vehicle_id
+       configuration = @{ simulated_camera = $true }
+   } | ConvertTo-Json)
+   $gateway = Invoke-RestMethod "$api/api/v1/devices" -Method Post -Headers $headers -ContentType 'application/json' -Body (@{
+       device_id = "cam-gateway-$deviceSuffix"
+       device_type = 'gateway'
+   } | ConvertTo-Json)
+   $mac = '020000000101'
+   $nodes = @{}
+   $nodes[$mac] = $camera.id
+   $credential = Invoke-RestMethod "$api/api/v1/gateway/$($gateway.id)/credentials" -Method Put -Headers $headers -ContentType 'application/json' -Body (@{
+       nodes = $nodes
+   } | ConvertTo-Json)
+   $env:FLEETGUARD_CAMERA_TOKEN = $credential.token
+   ```
+
+3. With the backend virtual environment active, run the publisher with a path to a video clip. A still JPEG also works with `--jpeg`.
+
+   ```powershell
+   python hardware-bridge/camera_publish.py --api $api --mac $mac --video path/to/sample.avi
+   ```
+
+4. Open **Live Feed → Paired vehicle cameras**. Verify the simulated label, the changing capture time and the latest frame. Open **Saved detection history** and **Live Map** to find any qualifying detections and geolocated hazards. Stop the publisher, wait for **Disconnected**, and start it again to recover the feed.
+
+Keep the gateway token on the publisher host. Provisioning credentials again rotates the gateway token and replaces its enrolled-address list. Use a separate gateway registration for the camera if the existing gateway is already handling radios.
+
+### Connect a physical ESP32-CAM
+
+1. Load Espressif’s CameraWebServer example for your board model, choose a JPEG resolution at or below 1920 pixels on the longest side, and connect it to a private network shared with the gateway host. The example serves the latest JPEG through its snapshot route. [CameraWebServer example](https://github.com/espressif/arduino-esp32/tree/master/libraries/ESP32/examples/Camera/CameraWebServer) · [Snapshot route](https://github.com/espressif/arduino-esp32/blob/master/libraries/ESP32/examples/Camera/CameraWebServer/app_httpd.cpp#L3088)
+2. Repeat camera enrollment with the real station MAC and your registered truck UUID. Set `simulated_camera` to `false` and make sure the truck is publishing GPS telemetry.
+3. Point the host publisher at the board’s snapshot URL. Keep the snapshot server on the private network. For a remote Fleet Guard API, use its HTTPS address.
+
+   ```powershell
+   python hardware-bridge/camera_publish.py --api $api --mac $mac --snapshot-url "http://ESP32_CAMERA_IP/capture"
+   ```
+
+4. Run the same live, disconnect, and reconnect checks. Unplug the camera or disconnect its Wi-Fi to confirm the host resumes fetching JPEGs when it returns.
