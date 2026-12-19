@@ -9,17 +9,26 @@ from uuid import UUID
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.routes.auth import get_current_active_user
 from app.core.database import get_db
 from app.core.logging import get_logger
 from app.models.telemetry import VehicleTelemetry as TelemetryModel
+from app.models.user import User
+from app.models.vehicle import Vehicle
 from app.schemas.telemetry import TelemetryCreate, TelemetryRead, TelemetryIngestRequest, TelemetryIngestResponse
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+
+async def read_vehicle(db: AsyncSession, vehicle_id: UUID, user: User) -> None:
+    vehicle = await db.get(Vehicle, vehicle_id)
+    if vehicle is None or (vehicle.owner_id != user.id and user.role not in {"authority", "admin"}):
+        raise HTTPException(404, "Vehicle not found")
 
 
 @router.post(
@@ -31,12 +40,12 @@ router = APIRouter()
 async def ingest_telemetry(
     request: TelemetryIngestRequest,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Ingest a batch of telemetry records for a vehicle."""
     # Verify vehicle exists
-    from app.models.vehicle import Vehicle as VehicleModel
-    vehicle = await db.get(VehicleModel, request.vehicle_id)
-    if not vehicle:
+    vehicle = await db.get(Vehicle, request.vehicle_id)
+    if not vehicle or vehicle.owner_id != user.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
@@ -44,9 +53,12 @@ async def ingest_telemetry(
 
     telemetry_records = []
     for tel_data in request.telemetry:
+        if tel_data.source != "simulated" or not tel_data.is_simulated:
+            raise HTTPException(422, "Submit device telemetry through the gateway")
         telemetry = TelemetryModel(
             vehicle_id=request.vehicle_id,
-            **tel_data.model_dump(),
+            location={"type": "Point", "coordinates": [tel_data.location.longitude, tel_data.location.latitude]},
+            **tel_data.model_dump(exclude={"location"}),
         )
         telemetry_records.append(telemetry)
 
@@ -73,8 +85,10 @@ async def get_vehicle_telemetry(
     end_time: Optional[datetime] = Query(None, description="End time (ISO 8601)"),
     limit: int = Query(100, ge=1, le=1000, description="Maximum records to return"),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get telemetry history for a vehicle."""
+    await read_vehicle(db, vehicle_id, user)
     query = select(TelemetryModel).where(TelemetryModel.vehicle_id == vehicle_id)
 
     if start_time:
@@ -97,8 +111,10 @@ async def get_vehicle_telemetry(
 async def get_latest_telemetry(
     vehicle_id: UUID,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get the most recent telemetry record for a vehicle."""
+    await read_vehicle(db, vehicle_id, user)
     query = (
         select(TelemetryModel)
         .where(TelemetryModel.vehicle_id == vehicle_id)
@@ -120,8 +136,10 @@ async def get_telemetry_stats(
     start_time: Optional[datetime] = Query(None, description="Start time (ISO 8601)"),
     end_time: Optional[datetime] = Query(None, description="End time (ISO 8601)"),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get aggregated telemetry statistics."""
+    await read_vehicle(db, vehicle_id, user)
     query = select(
         func.count(TelemetryModel.id).label("count"),
         func.avg(TelemetryModel.speed_kph).label("avg_speed"),

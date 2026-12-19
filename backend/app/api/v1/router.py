@@ -20,6 +20,7 @@ from app.api.v1.routes import (
     authority,
     v2v,
     devices,
+    gateway,
     simulation,
     hotspots,
 )
@@ -39,5 +40,6 @@ api_router.include_router(infrastructure.router, prefix="/infrastructure", tags=
 api_router.include_router(authority.router, prefix="/authority", tags=["Authority Actions"])
 api_router.include_router(v2v.router, prefix="/v2v", tags=["V2V Communication"])
 api_router.include_router(devices.router, prefix="/devices", tags=["Device Management"])
+api_router.include_router(gateway.router, prefix="/gateway", tags=["Gateway"])
 api_router.include_router(simulation.router, prefix="/simulation", tags=["Simulation"])
 api_router.include_router(hotspots.router, prefix="/hotspots", tags=["Hotspots"])

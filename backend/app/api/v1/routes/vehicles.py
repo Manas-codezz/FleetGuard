@@ -11,9 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.routes.auth import get_current_active_user
 from app.core.database import get_db
 from app.core.logging import get_logger
 from app.models.vehicle import Vehicle as VehicleModel
+from app.models.user import User
 from app.schemas.vehicle import VehicleCreate, VehicleRead, VehicleUpdate, VehicleListResponse
 
 logger = get_logger(__name__)
@@ -30,6 +32,7 @@ router = APIRouter()
 async def create_vehicle(
     vehicle_data: VehicleCreate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Register a new vehicle in the system."""
     # Check if vehicle_id already exists
@@ -42,7 +45,9 @@ async def create_vehicle(
             detail=f"Vehicle with ID '{vehicle_data.vehicle_id}' already exists",
         )
 
-    vehicle = VehicleModel(**vehicle_data.model_dump())
+    vehicle = VehicleModel(
+        **vehicle_data.model_dump(exclude={"owner_id"}), owner_id=user.id,
+    )
     db.add(vehicle)
     await db.commit()
     await db.refresh(vehicle)
@@ -61,10 +66,14 @@ async def list_vehicles(
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     status_filter: Optional[str] = Query(None, description="Filter by vehicle status"),
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get paginated list of vehicles."""
     query = select(VehicleModel)
     count_query = select(func.count(VehicleModel.id))
+    if user.role not in {"authority", "admin"}:
+        query = query.where(VehicleModel.owner_id == user.id)
+        count_query = count_query.where(VehicleModel.owner_id == user.id)
 
     if status_filter:
         query = query.where(VehicleModel.status == status_filter)
@@ -93,10 +102,11 @@ async def list_vehicles(
 async def get_vehicle(
     vehicle_id: UUID,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get vehicle details by UUID."""
     vehicle = await db.get(VehicleModel, vehicle_id)
-    if not vehicle:
+    if not vehicle or (vehicle.owner_id != user.id and user.role not in {"authority", "admin"}):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
@@ -112,13 +122,14 @@ async def get_vehicle(
 async def get_vehicle_by_vehicle_id(
     vehicle_id: str,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get vehicle details by human-readable vehicle ID (e.g., RG-001)."""
     result = await db.execute(
         select(VehicleModel).where(VehicleModel.vehicle_id == vehicle_id)
     )
     vehicle = result.scalar_one_or_none()
-    if not vehicle:
+    if not vehicle or (vehicle.owner_id != user.id and user.role not in {"authority", "admin"}):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
@@ -135,10 +146,11 @@ async def update_vehicle(
     vehicle_id: UUID,
     vehicle_data: VehicleUpdate,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Update vehicle information."""
     vehicle = await db.get(VehicleModel, vehicle_id)
-    if not vehicle:
+    if not vehicle or (vehicle.owner_id != user.id and user.role != "admin"):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
@@ -146,7 +158,7 @@ async def update_vehicle(
 
     update_data = vehicle_data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
-        setattr(vehicle, field, value)
+        setattr(vehicle, "extra_metadata" if field == "metadata" else field, value)
 
     await db.commit()
     await db.refresh(vehicle)
@@ -163,10 +175,11 @@ async def update_vehicle(
 async def delete_vehicle(
     vehicle_id: UUID,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Delete a vehicle (soft delete by setting status to inactive)."""
     vehicle = await db.get(VehicleModel, vehicle_id)
-    if not vehicle:
+    if not vehicle or (vehicle.owner_id != user.id and user.role != "admin"):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",

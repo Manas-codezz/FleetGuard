@@ -7,10 +7,11 @@ Pydantic schemas for vehicle telemetry API.
 from typing import Optional, List, Literal
 from uuid import UUID
 from datetime import datetime
+from enum import Enum
 from pydantic import BaseModel, Field, ConfigDict
 
 
-class DataSource(str, Literal):
+class DataSource(str, Enum):
     SIMULATED = "simulated"
     HARDWARE = "hardware"
     USER_REPORT = "user_report"
@@ -60,6 +61,7 @@ class TelemetryCreate(VehicleTelemetryBase):
 class TelemetryRead(VehicleTelemetryBase):
     """Schema for telemetry response."""
     model_config = ConfigDict(from_attributes=True)
+    location: GeoLocation | dict
 
     id: UUID
     vehicle_id: UUID
