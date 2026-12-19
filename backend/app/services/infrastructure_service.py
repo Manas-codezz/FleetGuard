@@ -21,6 +21,8 @@ from app.schemas.infrastructure import (
     InfrastructureIssueType,
     InfrastructureIssueStatus,
 )
+from fastapi import Depends
+from app.core.database import get_db
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -57,7 +59,7 @@ class InfrastructureReportService:
             verified_by=report_data.verified_by,
             resolved_at=report_data.resolved_at,
             resolution_notes=report_data.resolution_notes,
-            metadata=report_data.metadata,
+            extra_metadata=report_data.metadata,
         )
 
         self.db.add(report)
@@ -147,7 +149,7 @@ class InfrastructureReportService:
                 # Enum values
                 setattr(report, field, value.value if hasattr(value, 'value') else value)
             else:
-                setattr(report, field, value)
+                setattr(report, "extra_metadata" if field == "metadata" else field, value)
 
         report.updated_at = datetime.now(timezone.utc)
 
@@ -235,6 +237,6 @@ class InfrastructureReportService:
         return list(result.scalars().all())
 
 
-async def get_infrastructure_service(db: AsyncSession) -> InfrastructureReportService:
+async def get_infrastructure_service(db: AsyncSession = Depends(get_db)) -> InfrastructureReportService:
     """Dependency injection for infrastructure report service."""
     return InfrastructureReportService(db)

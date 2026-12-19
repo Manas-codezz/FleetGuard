@@ -19,6 +19,8 @@ from app.schemas.authority import (
     AuthorityActionListResponse,
     AuthorityActionStatus,
 )
+from fastapi import Depends
+from app.core.database import get_db
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -54,7 +56,7 @@ class AuthorityActionService:
             approved_by=action_data.approved_by,
             approved_at=action_data.approved_at,
             completed_at=action_data.completed_at,
-            metadata=action_data.metadata,
+            extra_metadata=action_data.metadata,
         )
 
         self.db.add(action)
@@ -136,7 +138,7 @@ class AuthorityActionService:
             if field == "status" and value is not None:
                 setattr(action, field, value.value if hasattr(value, 'value') else value)
             else:
-                setattr(action, field, value)
+                setattr(action, "extra_metadata" if field == "metadata" else field, value)
 
         action.updated_at = datetime.now(timezone.utc)
 
@@ -199,6 +201,6 @@ class AuthorityActionService:
         }
 
 
-async def get_authority_service(db: AsyncSession) -> AuthorityActionService:
+async def get_authority_service(db: AsyncSession = Depends(get_db)) -> AuthorityActionService:
     """Dependency injection for authority action service."""
     return AuthorityActionService(db)

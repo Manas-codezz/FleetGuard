@@ -7,7 +7,7 @@ Pydantic schemas for infrastructure report API.
 from typing import Optional, List, Dict, Any
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import AliasChoices, BaseModel, Field, ConfigDict
 from enum import Enum
 
 
@@ -80,6 +80,9 @@ class InfrastructureReportUpdate(BaseModel):
 class InfrastructureReportRead(InfrastructureReportBase):
     """Schema for infrastructure report response."""
     model_config = ConfigDict(from_attributes=True)
+    metadata: Optional[Dict[str, Any]] = Field(
+        default=None, validation_alias=AliasChoices("extra_metadata", "metadata")
+    )
 
     id: UUID
     created_at: datetime

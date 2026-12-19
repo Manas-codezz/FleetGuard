@@ -120,7 +120,8 @@ class AuthorityAction(Base):
     )
 
     # Metadata
-    metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+    extra_metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        "metadata",
         JSONB(),
         nullable=True,
     )
@@ -167,7 +168,7 @@ class AuthorityAction(Base):
             "approved_by": str(self.approved_by) if self.approved_by else None,
             "approved_at": self.approved_at.isoformat() if self.approved_at else None,
             "completed_at": self.completed_at.isoformat() if self.completed_at else None,
-            "metadata": self.metadata,
+            "metadata": self.extra_metadata,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

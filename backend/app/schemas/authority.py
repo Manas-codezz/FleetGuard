@@ -7,7 +7,7 @@ Pydantic schemas for authority action API.
 from typing import Optional, List, Dict, Any
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import AliasChoices, BaseModel, Field, ConfigDict
 from enum import Enum
 
 
@@ -57,6 +57,9 @@ class AuthorityActionUpdate(BaseModel):
 class AuthorityActionRead(AuthorityActionBase):
     """Schema for authority action response."""
     model_config = ConfigDict(from_attributes=True)
+    metadata: Optional[Dict[str, Any]] = Field(
+        default=None, validation_alias=AliasChoices("extra_metadata", "metadata")
+    )
 
     id: UUID
     created_at: datetime

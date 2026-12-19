@@ -14,6 +14,9 @@ from dataclasses import dataclass
 
 from sqlalchemy import select, func, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import Depends
+
+from app.core.database import get_db
 from sqlalchemy.orm import selectinload
 
 from app.models.hazard import HazardEvent
@@ -474,7 +477,7 @@ class HotspotEngine:
 
 
 async def get_hotspot_engine(
-    db: AsyncSession,
+    db: AsyncSession = Depends(get_db),
     grid_size_meters: int = DEFAULT_GRID_SIZE_METERS,
     min_hazards: int = DEFAULT_MIN_HAZARDS_FOR_HOTSPOT,
     time_window_hours: int = DEFAULT_TIME_WINDOW_HOURS,

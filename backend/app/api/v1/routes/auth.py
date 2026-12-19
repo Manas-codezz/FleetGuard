@@ -123,7 +123,7 @@ async def register(
         email=user_data.email,
         full_name=user_data.full_name,
         password_hash=get_password_hash(user_data.password),
-        role=user_data.role,
+        role="driver",
     )
     db.add(user)
     await db.commit()
@@ -257,7 +257,7 @@ async def update_current_user(
     db: AsyncSession = Depends(get_db),
 ):
     """Update current user's profile."""
-    update_data = user_data.model_dump(exclude_unset=True)
+    update_data = user_data.model_dump(include={"full_name"}, exclude_unset=True)
     for field, value in update_data.items():
         setattr(current_user, field, value)
 

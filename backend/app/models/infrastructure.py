@@ -127,7 +127,8 @@ class InfrastructureReport(Base):
     )
 
     # Metadata
-    metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+    extra_metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        "metadata",
         JSONB(),
         nullable=True,
     )
@@ -177,7 +178,7 @@ class InfrastructureReport(Base):
             "verified_by": str(self.verified_by) if self.verified_by else None,
             "resolved_at": self.resolved_at.isoformat() if self.resolved_at else None,
             "resolution_notes": self.resolution_notes,
-            "metadata": self.metadata,
+            "metadata": self.extra_metadata,
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
         }

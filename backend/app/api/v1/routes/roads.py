@@ -77,7 +77,7 @@ async def list_road_segments(
             is_two_way=s.is_two_way,
             curvature=s.curvature,
             surface_type=s.surface_type,
-            metadata=s.metadata,
+            metadata=s.extra_metadata,
             created_at=s.created_at,
             updated_at=s.updated_at,
         )
@@ -129,7 +129,7 @@ async def get_road_segment(
         is_two_way=segment.is_two_way,
         curvature=segment.curvature,
         surface_type=segment.surface_type,
-        metadata=segment.metadata,
+        metadata=segment.extra_metadata,
         created_at=segment.created_at,
         updated_at=segment.updated_at,
     )
@@ -158,7 +158,7 @@ async def create_road_segment(
         is_two_way=segment_data.is_two_way,
         curvature=segment_data.curvature.model_dump() if segment_data.curvature else None,
         surface_type=segment_data.surface_type,
-        metadata=segment_data.metadata,
+        extra_metadata=segment_data.metadata,
     )
 
     db.add(segment)
@@ -176,7 +176,7 @@ async def create_road_segment(
         is_two_way=segment.is_two_way,
         curvature=segment.curvature,
         surface_type=segment.surface_type,
-        metadata=segment.metadata,
+        metadata=segment.extra_metadata,
         created_at=segment.created_at,
         updated_at=segment.updated_at,
     )
@@ -213,7 +213,7 @@ async def update_road_segment(
         if field == "curvature" and value is not None:
             setattr(segment, field, value.model_dump())
         else:
-            setattr(segment, field, value)
+            setattr(segment, "extra_metadata" if field == "metadata" else field, value)
 
     segment.updated_at = datetime.utcnow()
 
@@ -231,7 +231,7 @@ async def update_road_segment(
         is_two_way=segment.is_two_way,
         curvature=segment.curvature,
         surface_type=segment.surface_type,
-        metadata=segment.metadata,
+        metadata=segment.extra_metadata,
         created_at=segment.created_at,
         updated_at=segment.updated_at,
     )

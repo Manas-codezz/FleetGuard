@@ -6,7 +6,7 @@ Grid-based hazard clustering for real-time danger zone detection.
 """
 
 import math
-from typing import Optional, List
+from typing import Any, Dict, Optional, List
 from uuid import UUID
 from datetime import datetime
 

@@ -90,20 +90,19 @@ class User(Base):
 
     infrastructure_reports = relationship(
         "InfrastructureReport",
-        back_populates="reporter",
+        foreign_keys="InfrastructureReport.reported_by",
         lazy="dynamic",
     )
 
     assigned_reports = relationship(
         "InfrastructureReport",
-        back_populates="assignee",
         foreign_keys="InfrastructureReport.assigned_to",
         lazy="dynamic",
     )
 
     authority_actions = relationship(
         "AuthorityAction",
-        back_populates="requester",
+        foreign_keys="AuthorityAction.requested_by",
         lazy="dynamic",
     )
 
