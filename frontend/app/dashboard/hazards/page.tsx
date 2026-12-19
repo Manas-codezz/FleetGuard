@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { FeedDetectionFrames, FeedHazardReport } from "@/components/dashboard/FeedDetectionRecords";
 import { DetectionHistory } from "@/components/dashboard/DetectionHistory";
 import { DetectionMetrics } from "@/components/dashboard/DetectionMetrics";
+import { GatewayCameraMonitor } from "@/components/dashboard/GatewayCameraMonitor";
 import { LiveVideoMonitor } from "@/components/dashboard/LiveVideoMonitor";
 import { VideoAnalysisDialog } from "@/components/dashboard/VideoAnalysisDialog";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
@@ -26,6 +27,7 @@ function LiveFeedPageContent() {
   const { tr } = useWorkspace();
   const [analysisFile, setAnalysisFile] = useState<File | null>(null);
   const [signIn, setSignIn] = useState(false);
+  const [cameraRevision, setCameraRevision] = useState(0);
   const previousToken = useRef(token);
 
   useEffect(() => {
@@ -40,11 +42,15 @@ function LiveFeedPageContent() {
         "Preview camera footage and review saved hazard detection results.",
         "कैमरा फ़ुटेज का पूर्वावलोकन करें और सहेजे गए खतरे के डिटेक्शन देखें।",
       ]} />
+      <GatewayCameraMonitor key={token} onDetection={() => {
+        setCameraRevision((value) => value + 1);
+        window.dispatchEvent(new Event(hazardStatusChanged));
+      }} />
       <LiveVideoMonitor onAnalyze={(file) => {
         setAnalysisFile(file);
         if (!token) setSignIn(true);
       }} />
-      <FeedAnalysis key={token || "signed-out"} signedIn={Boolean(token)} file={analysisFile}
+      <FeedAnalysis key={token || "signed-out"} signedIn={Boolean(token)} file={analysisFile} cameraRevision={cameraRevision}
         onSignIn={() => setSignIn(true)} onCloseUpload={() => setAnalysisFile(null)} />
       {signIn && !token && (
         <WorkspaceDialog title={tr("Sign in", "साइन इन करें")} closeLabel={tr("Close", "बंद करें")}
@@ -56,9 +62,10 @@ function LiveFeedPageContent() {
   );
 }
 
-function FeedAnalysis({ signedIn, file, onSignIn, onCloseUpload }: {
+function FeedAnalysis({ signedIn, file, cameraRevision, onSignIn, onCloseUpload }: {
   signedIn: boolean;
   file: File | null;
+  cameraRevision: number;
   onSignIn: () => void;
   onCloseUpload: () => void;
 }) {
@@ -79,7 +86,7 @@ function FeedAnalysis({ signedIn, file, onSignIn, onCloseUpload }: {
 
   return (
     <>
-      <DetectionMetrics signedIn={signedIn} revision={revision} onSignIn={onSignIn} />
+      <DetectionMetrics signedIn={signedIn} revision={revision + cameraRevision} onSignIn={onSignIn} />
       {latest && (
         <Card padding="none" className="space-y-4 p-4 sm:p-5">
           <div className="border-b border-border pb-3">
@@ -113,7 +120,7 @@ function FeedAnalysis({ signedIn, file, onSignIn, onCloseUpload }: {
           </div>
         </Card>
       )}
-      {signedIn && <DetectionHistory analysisRevision={revision} />}
+      {signedIn && <DetectionHistory analysisRevision={revision + cameraRevision} />}
       {signedIn && file && (
         <VideoAnalysisDialog file={file} onClose={onCloseUpload} onAnalyzed={(analysis, filename) => {
           setLatest({ analysis, filename });

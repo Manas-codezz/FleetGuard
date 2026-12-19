@@ -7,6 +7,7 @@
 
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { DriverConversation, DriverInbox, DriverPeer, DriverText, SendDriverText } from '@/types/driverText';
+import type { GatewayCameraFeed } from '@/types/gatewayCamera';
 import type {
   ApiResponse,
   ApiError,
@@ -347,6 +348,17 @@ class ApiClient {
 
   async resolveHazard(id: string): Promise<HazardRecord> {
     return this.post(`/api/v1/hazards/${id}/resolve`);
+  }
+
+  getGatewayCameraFeeds(signal?: AbortSignal): Promise<GatewayCameraFeed[]> {
+    return this.get('/api/v1/gateway/camera/feeds', undefined, signal);
+  }
+
+  async getGatewayCameraFrame(deviceId: string, captureId: string, signal: AbortSignal): Promise<Blob> {
+    const response = await this.client.get<Blob>(`/api/v1/gateway/camera/feeds/${deviceId}/frame`, {
+      params: { capture_id: captureId }, responseType: 'blob', signal,
+    });
+    return response.data;
   }
 
   async getAIDetections(params?: {
