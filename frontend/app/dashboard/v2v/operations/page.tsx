@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoMessages } from "@/components/dashboard/DemoVehicleViews";
+
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { SimulationControls } from "@/components/dashboard/SimulationControls";
@@ -176,6 +179,10 @@ function VehicleMessages({ vehicleId, running }: { vehicleId: string; running: b
 }
 
 export default function V2VCommunication() {
+  return <DemoBoundary demo={<DemoMessages />}><V2VCommunicationContent /></DemoBoundary>;
+}
+
+function V2VCommunicationContent() {
   const simulation = useSimulation(false, "v2v_pair");
   const [vehicleId, setVehicleId] = useState("");
   const vehicle = simulation.vehicles.find((item) => item.vehicle_id === vehicleId) ?? simulation.vehicles[0];

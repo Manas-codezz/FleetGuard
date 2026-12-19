@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoSpeed } from "@/components/dashboard/DemoVehicleViews";
+
 import { useEffect, useState } from "react";
 import { AlertTriangle, Gauge } from "lucide-react";
 import { SimulationControls } from "@/components/dashboard/SimulationControls";
@@ -126,6 +129,10 @@ function ViolationHistory({ vehicle }: { vehicle: SimulationMapVehicle }) {
 }
 
 export default function SpeedIntelligence() {
+  return <DemoBoundary demo={<DemoSpeed />}><SpeedIntelligenceContent /></DemoBoundary>;
+}
+
+function SpeedIntelligenceContent() {
   const simulation = useSimulation();
   const [vehicleId, setVehicleId] = useState("");
   const { sessionReady, signedIn, status, vehicles, feedError } = simulation;

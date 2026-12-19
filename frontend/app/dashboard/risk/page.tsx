@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoRisk } from "@/components/dashboard/DemoVehicleViews";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SimulationControls } from "@/components/dashboard/SimulationControls";
@@ -160,6 +163,10 @@ function RiskBreakdown({ assessment }: { assessment: SimulationRiskAssessment })
 }
 
 export default function RiskAssessment() {
+  return <DemoBoundary demo={<DemoRisk />}><RiskAssessmentContent /></DemoBoundary>;
+}
+
+function RiskAssessmentContent() {
   const simulation = useSimulation(true);
   const { assessments } = simulation;
   const [vehicleId, setVehicleId] = useState("");

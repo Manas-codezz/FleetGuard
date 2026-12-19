@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoMessages } from "@/components/dashboard/DemoVehicleViews";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { DriverMessageComposer } from "@/components/dashboard/DriverMessageComposer";
@@ -14,6 +17,10 @@ import { readMessageVehicles, type MessageVehicle } from "@/lib/driverMessages";
 import type { SavedV2VMessage } from "@/types";
 
 export default function DriverMessagesPage() {
+  return <DemoBoundary demo={<DemoMessages />}><DriverMessagesPageContent /></DemoBoundary>;
+}
+
+function DriverMessagesPageContent() {
   const token = useWorkspaceToken();
   return <DriverMessages key={token || "signed-out"} signedIn={Boolean(token)} />;
 }
