@@ -54,82 +54,128 @@ This document contains:
 
 ---
 
-## 🚀 Quick Start
+## Run FleetGuard locally
 
-### Prerequisites
+Use Docker Compose for the quickest setup. The development simulation works without model weights or ESP32 hardware. Set up camera analysis separately if you want to test the video-to-hazard flow.
 
-- **Docker** + **Docker Compose** (recommended)
-- OR: Node.js 20+, Python 3.11, PostgreSQL 16, Redis 7
+### Option A · Docker Compose
 
-### Option 1: Docker Compose (Easiest)
+1. Install and start Docker Desktop, or start Docker Engine with the Compose plugin. Clone the repository and enter its root.
+
+   ```bash
+   git clone https://github.com/Manas-codezz/FleetGuard.git
+   cd FleetGuard
+   ```
+
+2. Build and start PostgreSQL, Redis, FastAPI, and Next.js from the repository root. Compose supplies the development connection settings, and the backend runs Alembic migrations on startup.
+
+   ```bash
+   docker compose up --build -d
+   docker compose ps
+   ```
+
+3. Open the [API readiness endpoint](http://localhost:8000/ready) and wait for `"ready": true`. Then open the [FleetGuard dashboard](http://localhost:3000/dashboard). The [interactive API docs](http://localhost:8000/docs) are also available.
+
+   If readiness fails, inspect the logs from the repository root.
+
+   ```bash
+   docker compose logs --tail=100 db backend frontend
+   ```
+
+4. Optionally load the sample roads and posted speed limits. The simulator has a built-in route if you skip this step.
+
+   ```bash
+   docker compose exec backend python -m database.seed.seed
+   ```
+
+5. Stop the stack when finished. This command keeps the database volume and saved records.
+
+   ```bash
+   docker compose down
+   ```
+
+The development stack uses host ports `3000`, `8000`, `5432`, and `6379`. If a port is already in use, stop the conflicting service or adjust the published port and any matching local API or database URLs.
+
+### Option B · Run the backend and frontend directly
+
+Install Python 3.11 and Node.js 20 or later. Clone the repository as shown above. Start PostgreSQL 16 and Redis 7. If you have Docker, run only the data services from the repository root.
 
 ```bash
-# Clone and navigate
-cd roadguard-360
-
-# Copy environment template
-cp .env.example .env
-
-# Start all services. The backend applies Alembic migrations before starting.
-docker compose up --build -d
-
-# View logs
-docker compose logs -f backend frontend
-
-# Optional development fixtures, including road geometry and posted speed limits
-docker compose exec backend python -m database.seed.seed
+docker compose up -d db redis
 ```
 
-**Access Points:**
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:8000
-- API Docs: http://localhost:8000/docs
-- pgAdmin: http://localhost:5050 (admin@roadguard.local / admin)
-- Redis Commander: http://localhost:8081
+With native PostgreSQL, create a development database and user, then set `DATABASE_URL` and `REDIS_URL` in `backend/.env` to match your services. The example file matches the Compose data services.
 
-### Option 2: Local Development
+1. In the first terminal, enter `backend/`, create a virtual environment, and copy the backend environment template.
 
-#### Backend
-```bash
-cd backend
+   **macOS or Linux**
 
-# Create virtual environment
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+   ```bash
+   cd backend
+   python3.11 -m venv .venv
+   source .venv/bin/activate
+   cp ../.env.example .env
+   ```
 
-# Install dependencies
-pip install -r requirements.txt
+   **Windows PowerShell**
 
-# Copy environment
-cp ../.env.example .env
+   ```powershell
+   cd backend
+   py -3.11 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   Copy-Item ../.env.example .env
+   ```
 
-# With PostgreSQL running, migrate the database from backend/
-python -m alembic upgrade head
+2. In the same terminal, install dependencies, migrate the database, and start the backend. Keep this terminal open.
 
-# Start server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
+   ```bash
+   python -m pip install -r requirements.txt
+   python -m alembic upgrade head
+   python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+   ```
 
-#### Frontend
-```bash
-cd frontend
+3. In a second terminal opened at the repository root, enter `frontend/` and copy its own environment template. Use `Copy-Item .env.example .env.local` for the copy step in PowerShell.
 
-# Install dependencies
-npm ci
+   ```bash
+   cd frontend
+   cp .env.example .env.local
+   npm ci
+   npm run dev
+   ```
 
-# Copy environment
-cp ../.env.example .env.local
+4. Check the [API readiness endpoint](http://localhost:8000/ready), then open the [FleetGuard dashboard](http://localhost:3000/dashboard).
 
-# Start dev server
-npm run dev
-```
+### Run your first simulation
 
-### Run the driver simulation
+1. Open [Simulation Operations](http://localhost:3000/dashboard/map/operations). Select **Create an account** and register a driver, or **Sign in** with an existing account.
+2. Select **Start simulation**. Keep a simulation view open to advance playback. Select a vehicle on the map to see its current speed and saved advisory.
+3. Open [Speed Intelligence](http://localhost:3000/dashboard/speed) to see speed warnings and saved violations. Open [Risk Assessment](http://localhost:3000/dashboard/risk) to see the score breakdown and driver alert history.
+4. To try a two-vehicle run, stop the current simulation and open [V2V Operations](http://localhost:3000/dashboard/v2v/operations). Select **Start two-vehicle simulation**. Use the position shown for **SIM-001** when analyzing a sample clip so the saved hazard is within sharing range.
+5. Back in V2V Operations, select **SIM-001**, choose the saved hazard, and select **Share hazard**. Switch to **SIM-002** to verify the **Live Inbox** and **Message History**. Select SIM-002 in Risk Assessment to see the received hazard’s effect on its score. **Stop simulation** pauses playback and keeps saved history.
 
-1. Open [Live Map](http://localhost:3000/dashboard/map).
-2. Create a driver account or sign in with an existing account.
-3. Select **Start simulation**. Keep the map open to advance the simulation automatically.
-4. Select a vehicle marker or a vehicle in the list to see its current speed and saved advisory. Select **Stop simulation** to pause movement. The last recorded positions and advisories are available after reloading the map.
+### Enable camera analysis
+
+1. Download trusted [YOLOv8n weights](https://github.com/ultralytics/assets/releases/tag/v8.2.0) and save them as `backend/yolov8n.pt`.
+
+   **Local backend.** From the repository root with the backend virtual environment active, run `python -m pip install -e ./ai-engine`. In `backend/.env`, set `YOLO_MODEL_PATH=yolov8n.pt`, then restart the backend from `backend/`.
+
+   **Docker backend.** Create `.cache/compose.camera.yml` in the repository root with these contents. The backend directory is already mounted in the container.
+
+   ```yaml
+   services:
+     backend:
+       environment:
+         YOLO_MODEL_PATH: /app/backend/yolov8n.pt
+   ```
+
+   Apply the override from the repository root.
+
+   ```bash
+   docker compose -f docker-compose.yml -f .cache/compose.camera.yml up -d backend
+   ```
+
+2. Sign in and start a simulation at least once so the account has a vehicle. Open [Live Feed](http://localhost:3000/dashboard/hazards) and select a local video such as [OpenCV’s sample clip](https://github.com/opencv/opencv/blob/4.x/samples/data/vtest.avi). The upload accepts MP4, MOV, or AVI files up to 25 MiB.
+3. Select the camera vehicle, enter the latitude and longitude for the clip, and select **Analyze video**. Review the saved detections and open [Simulation Operations](http://localhost:3000/dashboard/map/operations) to see, acknowledge, or resolve the hazard.
 
 The simulator is available in development with `SIMULATION_ENABLED=true`. Seed the database to use the supplied road segments and posted speed limits. When the seed data is absent, the simulator uses its built-in demonstration route and the speed engine’s default limit. The playback state is local to one API process. Telemetry and advisories are stored in PostgreSQL.
 
@@ -141,8 +187,8 @@ Apply the latest migration to enable **Assessment History** and **Driver Alert H
 
 ### Share a hazard between simulated vehicles
 
-1. Apply the latest migration. Sign in on [V2V Communication](http://localhost:3000/dashboard/v2v) and select **Start two-vehicle simulation**. If another simulation is running, stop it first.
-2. Use an existing open hazard within 500 m of the sender, or analyze a camera clip in **Hazard Detection** using the position shown on the V2V dashboard.
+1. Apply the latest migration. Sign in on [V2V Communication](http://localhost:3000/dashboard/v2v/operations) and select **Start two-vehicle simulation**. If another simulation is running, stop it first.
+2. Use an existing open hazard within 500 m of the sender, or analyze a camera clip in **Live Feed** using the position shown on the V2V dashboard.
 3. Select **SIM-001**, choose the saved hazard, and select **Share hazard**. Switch to **SIM-002** to see the received alert in the **Live Inbox** and **Message History**.
 
 Each share reaches vehicles within 500 m in the same simulation run whose telemetry is no more than 30 seconds old. A sender delivers a given hazard to each recipient once. The live alert lasts up to 60 seconds and clears earlier if the hazard is resolved or expires. Message history remains available after the simulation is stopped. Delivery runs through the local server.
@@ -151,7 +197,7 @@ Open **Risk Assessment** and select the receiving vehicle to see its **Received 
 
 ### Pair a simulated device
 
-1. Apply the latest migration and open **Device Registry** on [V2V Communication](http://localhost:3000/dashboard/v2v). Enter a unique device ID and select **Register simulated device**.
+1. Apply the latest migration and open **Device Registry** on [V2V Communication](http://localhost:3000/dashboard/v2v/operations). Enter a unique device ID and select **Register simulated device**.
 2. Start the two-vehicle simulation if needed. Select a vehicle on the device row and choose **Save pairing**.
 3. The paired device sends a heartbeat on each simulation tick. Its status goes offline 15 seconds after the last heartbeat, and the registry retains the pairing and last heartbeat timestamp. Restart the simulation to bring the device online again or select **Unpaired** to remove its pairing.
 
@@ -165,16 +211,7 @@ To run the integration test, point `DATABASE_URL` at a disposable PostgreSQL dat
 
 To run the full two-vehicle simulation check, also set `CAMERA_SAMPLE_VIDEO` to a local copy of the OpenCV sample clip and `YOLO_MODEL_PATH` to the model weights. From `backend/`, run `python -m pytest tests/test_camera_hazards.py -k two_vehicle_simulation -q`. The test follows saved telemetry and advisories through real video inference, hazard acknowledgment and resolution, V2V receipt, and saved driver alerts in one driver session.
 
-### Analyze a camera clip
-
-1. Install the AI engine with `python -m pip install -e ./ai-engine` from the repository root. Set `YOLO_MODEL_PATH` on the backend to the absolute path to trusted local YOLO weights, such as [Ultralytics YOLOv8n](https://github.com/ultralytics/assets/releases/tag/v8.2.0).
-2. Apply the latest database migration. Sign in on Live Map and start the simulation once if your account has no vehicles.
-3. Open [Hazard Detection](http://localhost:3000/dashboard/hazards), select a vehicle, enter the clip's map coordinates, and upload a video such as [OpenCV's vtest.avi](https://github.com/opencv/opencv/blob/4.x/samples/data/vtest.avi).
-4. Review the saved frames and linked hazards. The reporting driver or road authority can acknowledge or resolve a hazard in Hazard Detection or Live Map. Acknowledged hazards stay on the map until resolved or expired.
-
-The clip analyzer samples up to 20 frames and saves frames with detections. A location supplied for a clip is a map reference for the whole sample. The analyzer creates at most one open hazard per qualifying category in that upload. The API for separate detection submissions can also use vehicle telemetry recorded within 30 seconds before the frame. Detections without coordinates are saved without a map hazard.
-
-To include the real-video integration test, also set `CAMERA_SAMPLE_VIDEO` to the local video path and `YOLO_MODEL_PATH` to the local model weights.
+The clip analyzer samples up to 20 frames and saves frames with detections. The coordinates you enter apply to the whole clip. Each upload can create one open hazard per qualifying category.
 
 ---
 
@@ -246,11 +283,11 @@ alembic upgrade head                   # Apply migrations
 
 ### Docker
 ```bash
-docker-compose up -d           # Start all
-docker-compose down            # Stop all
-docker-compose logs -f backend # Backend logs
-docker-compose exec backend bash  # Backend shell
-docker-compose exec db psql -U roadguard  # Database shell
+docker compose up -d           # Start all
+docker compose down            # Stop all
+docker compose logs -f backend # Backend logs
+docker compose exec backend bash  # Backend shell
+docker compose exec db psql -U roadguard  # Database shell
 ```
 
 ---
@@ -259,16 +296,16 @@ docker-compose exec db psql -U roadguard  # Database shell
 
 ### Environment Variables
 
-Copy `.env.example` to `.env` and configure:
+For a local backend, copy the repository's `.env.example` to `backend/.env`. Docker Compose sets the default database and Redis URLs in `docker-compose.yml`.
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `DATABASE_URL` | PostgreSQL connection string | Yes |
-| `REDIS_URL` | Redis connection string | Yes |
-| `SECRET_KEY` | JWT signing key (32+ chars) | Yes |
-| `OPENWEATHER_API_KEY` | Weather data (Build 2) | Build 2+ |
-| `YOLO_MODEL_PATH` | AI model path (Build 3) | Build 3+ |
-| `GATEWAY_SERIAL_PORT` | Hardware gateway (Build 5) | Build 5+ |
+| Variable | Used for |
+|----------|----------|
+| `DATABASE_URL` | PostgreSQL connection. Update it if you use a database other than the example. |
+| `REDIS_URL` | Redis connection. Update it if Redis is hosted elsewhere. |
+| `SECRET_KEY` | JWT signing key. Use a unique key of at least 32 characters outside local development. |
+| `OPENWEATHER_API_KEY` | Optional live weather integration. |
+| `YOLO_MODEL_PATH` | Path to the local model weights for camera analysis. |
+| `GATEWAY_SERIAL_PORT` | Serial port for the optional ESP32 gateway bridge. |
 
 See `.env.example` for complete list.
 
@@ -316,7 +353,7 @@ cd backend && pytest --cov=app --cov-report=html
 
 **Start with tools:**
 ```bash
-docker-compose --profile tools up -d
+docker compose --profile tools up -d
 ```
 
 ---
