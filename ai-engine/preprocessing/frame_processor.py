@@ -12,7 +12,7 @@ OpenCV preprocessing utilities for AI detection pipeline:
 import cv2
 import numpy as np
 import logging
-from typing import Tuple, List, Optional, Union, Dict, Any
+from typing import Tuple, List, Optional, Union, Dict, Any, Generator
 from dataclasses import dataclass
 from enum import Enum
 

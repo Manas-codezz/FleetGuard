@@ -7,16 +7,19 @@ and database operations.
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional, Dict, Any, Tuple
 from uuid import UUID
 
 from sqlalchemy import select, func, and_, desc
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from pydantic import ValidationError
 
 from app.models.ai_detection import AIDetection
 from app.models.hazard import HazardEvent
+from app.models.telemetry import VehicleTelemetry
+from app.models.vehicle import Vehicle
+from app.schemas.hazard import HazardPoint
 from app.schemas.ai_detection import (
     AIDetectionCreate,
     AIDetectionRead,
@@ -26,6 +29,8 @@ from app.schemas.ai_detection import (
     HazardSeverity,
     DataSource,
 )
+from fastapi import Depends
+from app.core.database import get_db
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -81,6 +86,7 @@ class AIDetectionService:
             camera_id=detection_data.camera_id,
             timestamp=detection_data.timestamp,
             image_url=detection_data.image_url,
+            location=await self.get_detection_location(detection_data),
             detections=detections_json,
             processing_time_ms=detection_data.processing_time_ms,
             model_version=detection_data.model_version,
@@ -100,9 +106,36 @@ class AIDetectionService:
 
         return detection
 
-    async def get_detection(self, detection_id: UUID) -> Optional[AIDetection]:
+    async def get_detection_location(self, data: AIDetectionCreate) -> dict | None:
+        if data.location is not None:
+            return data.location.model_dump(mode="json")
+        timestamp = data.timestamp
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        location = await self.db.scalar(
+            select(VehicleTelemetry.location)
+            .where(
+                VehicleTelemetry.vehicle_id == data.vehicle_id,
+                VehicleTelemetry.timestamp <= timestamp,
+                VehicleTelemetry.timestamp >= timestamp - timedelta(seconds=30),
+            )
+            .order_by(VehicleTelemetry.timestamp.desc())
+            .limit(1)
+        )
+        if not location:
+            return None
+        try:
+            if "coordinates" not in location:
+                location = {"coordinates": [location.get("longitude"), location.get("latitude")]}
+            return HazardPoint.model_validate(location).model_dump(mode="json")
+        except ValidationError:
+            return None
+
+    async def get_detection(self, detection_id: UUID, owner_id: UUID | None = None) -> Optional[AIDetection]:
         """Get AI detection by UUID."""
         stmt = select(AIDetection).where(AIDetection.id == detection_id)
+        if owner_id is not None:
+            stmt = stmt.where(AIDetection.vehicle.has(Vehicle.owner_id == owner_id))
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
@@ -120,6 +153,7 @@ class AIDetectionService:
         camera_id: Optional[UUID] = None,
         start_time: Optional[datetime] = None,
         end_time: Optional[datetime] = None,
+        owner_id: UUID | None = None,
     ) -> Tuple[List[AIDetection], int]:
         """
         List AI detections with filtering and pagination.
@@ -132,6 +166,8 @@ class AIDetectionService:
 
         # Build filters
         filters = []
+        if owner_id is not None:
+            filters.append(AIDetection.vehicle.has(Vehicle.owner_id == owner_id))
         if vehicle_id:
             filters.append(AIDetection.vehicle_id == vehicle_id)
         if camera_id:
@@ -163,6 +199,7 @@ class AIDetectionService:
         start_time: Optional[datetime] = None,
         end_time: Optional[datetime] = None,
         vehicle_id: Optional[UUID] = None,
+        owner_id: UUID | None = None,
     ) -> Dict[str, Any]:
         """
         Get AI detection statistics.
@@ -171,6 +208,8 @@ class AIDetectionService:
             Dictionary with statistics
         """
         filters = []
+        if owner_id is not None:
+            filters.append(AIDetection.vehicle.has(Vehicle.owner_id == owner_id))
         if start_time:
             filters.append(AIDetection.timestamp >= start_time)
         if end_time:
@@ -251,6 +290,8 @@ class AIDetectionService:
         self,
         detection: AIDetection,
         min_severity: HazardSeverity = HazardSeverity.MEDIUM,
+        *,
+        reported_types: set[str] | None = None,
     ) -> List[HazardEvent]:
         """
         Create hazard events from AI detection for critical detections.
@@ -262,6 +303,9 @@ class AIDetectionService:
         Returns:
             List of created HazardEvent records
         """
+        if detection.location is None:
+            return []
+
         severity_order = {
             HazardSeverity.LOW: 0,
             HazardSeverity.MEDIUM: 1,
@@ -272,7 +316,7 @@ class AIDetectionService:
 
         hazard_events = []
 
-        for i, det in enumerate(detection.detections):
+        for det in detection.detections:
             hazard_severity_str = det.get("hazard_severity")
             if not hazard_severity_str:
                 continue
@@ -281,8 +325,11 @@ class AIDetectionService:
             if severity_order.get(hazard_severity, 0) < min_level:
                 continue
 
-            hazard_type_str = det.get("hazard_type", "other")
-            hazard_type = HazardType(hazard_type_str)
+            hazard_type = det.get("hazard_type")
+            if not hazard_type or hazard_type == HazardType.OTHER.value:
+                continue
+            if reported_types is not None and hazard_type in reported_types:
+                continue
 
             # Generate hazard ID
             hazard_id = f"HAZ-{detection.timestamp.strftime('%Y%m%d')}-{uuid.uuid4().hex[:8].upper()}"
@@ -295,10 +342,11 @@ class AIDetectionService:
                 "detection_confidence": det.get("confidence"),
                 "distance_meters": det.get("estimated_distance_meters"),
                 "relative_speed_kph": det.get("relative_velocity", {}).get("speed_kph") if det.get("relative_velocity") else None,
+                "source": detection.source,
             }
 
             # Description
-            desc_parts = [f"{hazard_type.value} detected"]
+            desc_parts = [f"{hazard_type.replace('_', ' ').capitalize()} detected by camera"]
             if metadata.get("distance_meters"):
                 desc_parts.append(f"at {metadata['distance_meters']:.1f}m")
             if metadata.get("relative_speed_kph"):
@@ -308,30 +356,28 @@ class AIDetectionService:
             # Confidence for hazard event
             confidence = det.get("confidence", 0.5)
 
-            # Location from vehicle (would need vehicle telemetry)
-            location = {"latitude": 0.0, "longitude": 0.0}  # Placeholder
-
             hazard_event = HazardEvent(
                 hazard_id=hazard_id,
-                type=hazard_type.value,
+                type=hazard_type,
                 severity=hazard_severity.value,
-                location=location,
+                location=detection.location,
+                ai_detection_id=detection.id,
                 road_segment_id=None,
                 detected_by=detection.vehicle_id,
                 detection_method="ai_detection",
                 description=description,
                 confidence=confidence,
-                metadata=metadata,
+                extra_metadata=metadata,
                 status="active",
-                expires_at=datetime.now(timezone.utc).replace(
-                    hour=23, minute=59, second=59
-                ),  # Expire end of day
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
                 related_vehicles=[str(detection.vehicle_id)],
                 related_reports=[],
             )
 
             self.db.add(hazard_event)
             hazard_events.append(hazard_event)
+            if reported_types is not None:
+                reported_types.add(hazard_type)
 
         if hazard_events:
             await self.db.flush()
@@ -383,6 +429,7 @@ class AIDetectionService:
                 camera_id=data.camera_id,
                 timestamp=data.timestamp,
                 image_url=data.image_url,
+                location=await self.get_detection_location(data),
                 detections=detections_json,
                 processing_time_ms=data.processing_time_ms,
                 model_version=data.model_version,
@@ -400,6 +447,6 @@ class AIDetectionService:
         return detections
 
 
-async def get_ai_detection_service(db: AsyncSession) -> AIDetectionService:
+async def get_ai_detection_service(db: AsyncSession = Depends(get_db)) -> AIDetectionService:
     """Dependency injection for AI detection service."""
     return AIDetectionService(db)

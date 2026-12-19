@@ -7,13 +7,19 @@ Full implementation planned for Build 3 (detection) and Build 4 (authority dashb
 
 from typing import Optional, List
 from uuid import UUID
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.routes.auth import get_current_active_user
 from app.core.database import get_db
 from app.core.logging import get_logger
+from app.models.hazard import HazardEvent as HazardModel
+from app.models.user import User
+from app.models.vehicle import Vehicle
+from app.services.risk_history import record_nearby_hazard_change
 from app.schemas.hazard import (
     HazardEvent,
     HazardCreate,
@@ -21,11 +27,46 @@ from app.schemas.hazard import (
     HazardListResponse,
     HazardType,
     HazardSeverity,
+    HazardStatus,
 )
 
 logger = get_logger(__name__)
 
 router = APIRouter()
+
+
+def hazard_response(hazard: HazardModel) -> HazardEvent:
+    data = hazard.to_dict()
+    if hazard.status in {"active", "acknowledged"} and hazard.expires_at <= datetime.now(timezone.utc):
+        data["status"] = HazardStatus.EXPIRED
+    return HazardEvent.model_validate(data)
+
+
+async def transition_hazard(
+    hazard_id: UUID, next_status: HazardStatus, user: User, db: AsyncSession
+) -> HazardEvent:
+    hazard = await db.scalar(select(HazardModel).where(HazardModel.id == hazard_id).with_for_update())
+    if hazard is None:
+        raise HTTPException(404, "Hazard not found")
+    if user.role not in {"authority", "admin"}:
+        vehicle = await db.get(Vehicle, hazard.detected_by)
+        owns_detection = vehicle is not None and vehicle.owner_id == user.id
+        owns_report = hazard.detection_method == "user_report" and hazard.detected_by == user.id
+        if not (owns_detection or owns_report):
+            raise HTTPException(403, "Only the reporting driver or road authority can update this hazard")
+    current = hazard_response(hazard)
+    if current.status == next_status:
+        return current
+    if current.status not in {HazardStatus.ACTIVE, HazardStatus.ACKNOWLEDGED}:
+        raise HTTPException(409, f"This hazard is already {current.status.value}")
+    hazard.status = next_status.value
+    await db.flush()
+    await db.refresh(hazard)
+    await record_nearby_hazard_change(
+        db, [hazard.location] if hazard.detection_method == "ai_detection" else [],
+        shared_hazard_id=hazard.id,
+    )
+    return hazard_response(hazard)
 
 
 @router.get(
@@ -42,18 +83,43 @@ async def list_hazards(
     vehicle_id: Optional[UUID] = Query(None),
     start_time: Optional[datetime] = Query(None),
     end_time: Optional[datetime] = Query(None),
+    open_only: bool = False,
     db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_active_user),
 ):
     """Get paginated list of hazards with optional filters."""
     logger.info("hazards_listed", page=page, page_size=page_size)
 
-    # TODO: Build 3/4 - Implement actual database query with filters
+    active_status = HazardModel.status.in_(["active", "acknowledged"])
+    expires_at = HazardModel.expires_at
+    now = datetime.now(timezone.utc)
+    effective_status = case((and_(active_status, expires_at <= now), "expired"), else_=HazardModel.status)
+    filters = []
+    if open_only:
+        filters.extend((active_status, expires_at > now))
+    if status:
+        filters.append(effective_status == status)
+    if type:
+        filters.append(HazardModel.type == type)
+    if severity:
+        filters.append(HazardModel.severity == severity)
+    if vehicle_id:
+        filters.append(or_(HazardModel.detected_by == vehicle_id, HazardModel.related_vehicles.contains([str(vehicle_id)])))
+    if start_time:
+        filters.append(HazardModel.created_at >= start_time)
+    if end_time:
+        filters.append(HazardModel.created_at <= end_time)
+    total = await db.scalar(select(func.count(HazardModel.id)).where(*filters))
+    hazards = await db.scalars(
+        select(HazardModel).where(*filters).order_by(HazardModel.created_at.desc(), HazardModel.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    )
     return HazardListResponse(
-        data=[],
-        total=0,
+        data=[hazard_response(hazard) for hazard in hazards],
+        total=total,
         page=page,
         page_size=page_size,
-        total_pages=0,
+        total_pages=(total + page_size - 1) // page_size,
     )
 
 
@@ -65,15 +131,15 @@ async def list_hazards(
 async def get_hazard(
     hazard_id: UUID,
     db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_active_user),
 ):
     """Get hazard details by UUID."""
     logger.info("hazard_requested", hazard_id=str(hazard_id))
 
-    # TODO: Build 3/4 - Query database
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Hazard endpoint not yet implemented (Build 3)",
-    )
+    hazard = await db.get(HazardModel, hazard_id)
+    if hazard is None:
+        raise HTTPException(404, "Hazard not found")
+    return hazard_response(hazard)
 
 
 @router.post(
@@ -124,15 +190,12 @@ async def update_hazard(
 async def acknowledge_hazard(
     hazard_id: UUID,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Acknowledge a hazard (mark as seen by driver/authority)."""
     logger.info("hazard_acknowledged", hazard_id=str(hazard_id))
 
-    # TODO: Build 3/4 - Update hazard status
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Hazard acknowledgment not yet implemented (Build 3)",
-    )
+    return await transition_hazard(hazard_id, HazardStatus.ACKNOWLEDGED, user, db)
 
 
 @router.post(
@@ -143,15 +206,12 @@ async def acknowledge_hazard(
 async def resolve_hazard(
     hazard_id: UUID,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Resolve a hazard (mark as no longer active)."""
     logger.info("hazard_resolved", hazard_id=str(hazard_id))
 
-    # TODO: Build 3/4 - Update hazard status
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="Hazard resolution not yet implemented (Build 3)",
-    )
+    return await transition_hazard(hazard_id, HazardStatus.RESOLVED, user, db)
 
 
 @router.get(
