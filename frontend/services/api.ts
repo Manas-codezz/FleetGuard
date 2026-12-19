@@ -6,6 +6,7 @@
  */
 
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
+import type { DriverConversation, DriverInbox, DriverPeer, DriverText, SendDriverText } from '@/types/driverText';
 import type {
   ApiResponse,
   ApiError,
@@ -533,6 +534,22 @@ class ApiClient {
   // ============================================
   // V2V COMMUNICATION API
   // ============================================
+
+  getDriverInbox(offset = 0, signal?: AbortSignal): Promise<DriverInbox> {
+    return this.get('/api/v1/driver-messages/inbox', { offset }, signal);
+  }
+
+  getDriverConversation(peerId: string, before?: string, signal?: AbortSignal): Promise<DriverConversation> {
+    return this.get(`/api/v1/driver-messages/conversations/${peerId}`, { before }, signal);
+  }
+
+  sendDriverText(payload: SendDriverText): Promise<{ peer: DriverPeer; message: DriverText }> {
+    return this.post('/api/v1/driver-messages', payload);
+  }
+
+  acknowledgeDriverText(messageIds: string[], state: 'delivered' | 'read'): Promise<{ updated: number }> {
+    return this.post('/api/v1/driver-messages/receipts', { message_ids: messageIds, state });
+  }
 
   async getV2VMessages(params?: {
     page?: number;

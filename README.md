@@ -197,6 +197,15 @@ Each share reaches vehicles within 500 m in the same simulation run whose teleme
 
 Open **Risk Assessment** and select the receiving vehicle to see its **Received V2V hazards** factor and driver alert. The strongest active V2V warning within 1 km adds up to 15 points to that vehicle's score, capped at 100 overall. Its contribution is halved when the same hazard already contributes to camera risk. Multiple messages about the same hazard count once. Resolution, expiry, or leaving the relevance range removes its contribution on reassessment. The saved alert remains in history.
 
+### Send a driver text message
+
+1. Apply the latest migration and create two driver accounts. Open the second account in a separate browser profile or private window to keep both sessions active.
+2. From the first account, open [Driver Messages](http://localhost:3000/dashboard/v2v), select **Text messages**, enter the second driver's registered email, and send a message.
+3. Open **Text messages** in the second session. The conversation shows an unread count, and the sender sees **Delivered** after the receiving inbox syncs.
+4. Open the conversation in the second session to clear its unread count and send a reply. The sender sees **Read** after the conversation syncs. Reload either session to see the saved conversation and receipts.
+
+**Sent** means FleetGuard saved the message. The inbox checks for updates every few seconds while the page is visible. Text messages work without a running simulation or paired devices. Use the **V2V hazard alerts** tab for nearby vehicle warnings.
+
 ### Pair a simulated device
 
 1. Apply the latest migration and open **Device Registry** on [V2V Communication](http://localhost:3000/dashboard/v2v/operations). Enter a unique device ID and select **Register simulated device**.
