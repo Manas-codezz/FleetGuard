@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoNotifications } from "@/components/dashboard/DemoSafetyViews";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, MapPin, TriangleAlert } from "lucide-react";
@@ -33,6 +36,10 @@ const reportTitles: Record<string, readonly [string, string]> = {
 type AlertResults = Awaited<ReturnType<typeof readAlerts>>;
 
 export default function NotificationsPage() {
+  return <DemoBoundary demo={<DemoNotifications />}><NotificationsPageContent /></DemoBoundary>;
+}
+
+function NotificationsPageContent() {
   const token = useWorkspaceToken();
   return <Notifications key={token || "signed-out"} signedIn={Boolean(token)} />;
 }

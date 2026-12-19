@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoLiveMap } from "@/components/dashboard/DemoSafetyViews";
+
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -43,6 +46,10 @@ function useMapData<T>(load: (signal: AbortSignal) => Promise<T>, enabled: boole
 }
 
 export default function LiveMapPage() {
+  return <DemoBoundary demo={<DemoLiveMap />}><LiveMapPageContent /></DemoBoundary>;
+}
+
+function LiveMapPageContent() {
   const token = useWorkspaceToken();
   return <Suspense><LiveMap key={token || "signed-out"} signedIn={Boolean(token)} /></Suspense>;
 }

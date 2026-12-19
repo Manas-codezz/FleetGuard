@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoLiveMap } from "@/components/dashboard/DemoSafetyViews";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -93,7 +96,9 @@ function mapSimulationVehicle(vehicle: SimulationMapVehicle): MapVehicle {
 }
 
 export default function LiveMap() {
-  return <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Loading live map…</p>}><LiveMapContent /></Suspense>;
+  return <DemoBoundary demo={<DemoLiveMap />}>
+    <Suspense fallback={<p role="status" className="text-sm text-text-secondary">Loading live map…</p>}><LiveMapContent /></Suspense>
+  </DemoBoundary>;
 }
 
 function LiveMapContent() {

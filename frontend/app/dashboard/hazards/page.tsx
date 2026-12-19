@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoLiveFeed } from "@/components/dashboard/DemoSafetyViews";
+
 import { useEffect, useRef, useState } from "react";
 import { FeedDetectionFrames, FeedHazardReport } from "@/components/dashboard/FeedDetectionRecords";
 import { DetectionHistory } from "@/components/dashboard/DetectionHistory";
@@ -15,6 +18,10 @@ import { hazardStatusChanged } from "@/lib/notificationsData";
 import type { VideoAnalysis } from "@/types";
 
 export default function LiveFeedPage() {
+  return <DemoBoundary demo={<DemoLiveFeed />}><LiveFeedPageContent /></DemoBoundary>;
+}
+
+function LiveFeedPageContent() {
   const token = useWorkspaceToken();
   const { tr } = useWorkspace();
   const [analysisFile, setAnalysisFile] = useState<File | null>(null);
