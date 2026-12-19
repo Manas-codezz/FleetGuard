@@ -25,6 +25,7 @@ export const demoTrucks: readonly DemoTruck[] = fixtures.map(([model, driver, ca
 });
 
 export const DEMO_STEP_MS = 5_000;
+export const DEMO_TOTAL_STEPS = 18;
 
 export const demoRoads = [
   { id: "nh52", group: "NH 52", name: "Indore–Dewas", lines: [[
@@ -42,6 +43,14 @@ const scenarios = [
   { title: "Stopped vehicle", group: "NH 52", severity: "High", source: 0, recipient: 3, offset: 0 },
   { title: "Debris in lane", group: "SH 18", severity: "Medium", source: 1, recipient: 4, offset: 4 },
   { title: "Pedestrian near shoulder", group: "NH 46", severity: "High", source: 2, recipient: 5, offset: 9 },
+] as const;
+
+const hazardLifetimeSteps = 7;
+export const demoCheckpoints = [
+  { step: scenarios[0].offset, label: ["Start", "शुरुआत"] },
+  { step: scenarios[1].offset, label: ["Debris", "मलबा"] },
+  { step: scenarios[2].offset, label: ["Pedestrian", "पैदल यात्री"] },
+  { step: scenarios[2].offset + hazardLifetimeSteps, label: ["All clear", "सभी खतरे हटे"] },
 ] as const;
 
 const routeMeters: Record<string, number> = { "NH 52": 35_000, "SH 18": 148_000, "NH 46": 39_000 };
@@ -66,18 +75,13 @@ function movingPoint(index: number, tick: number) {
 
 export function demoSnapshot(tick: number, origin: number) {
   const hazards = scenarios.flatMap((scenario, index) => {
-    const cycle = Math.floor((tick - scenario.offset) / 15);
-    return [cycle, cycle - 1].flatMap((round) => {
-      const detectedTick = round * 15 + scenario.offset;
-      if (detectedTick < 0) return [];
-      const detectedAt = origin + detectedTick * DEMO_STEP_MS;
-      return [{
-        ...scenario, id: `DEMO-H${index + 1}-${round + 1}`, detectedAt,
-        point: movingPoint(scenario.source, detectedTick),
-        active: tick - detectedTick < 7,
-        sender: demoTrucks[scenario.source].registration, receiver: demoTrucks[scenario.recipient].registration,
-      }];
-    });
+    if (tick < scenario.offset) return [];
+    return [{
+      ...scenario, id: `DEMO-H${index + 1}-1`, detectedAt: origin + scenario.offset * DEMO_STEP_MS,
+      point: movingPoint(scenario.source, scenario.offset),
+      active: tick - scenario.offset < hazardLifetimeSteps,
+      sender: demoTrucks[scenario.source].registration, receiver: demoTrucks[scenario.recipient].registration,
+    }];
   }).sort((a, b) => b.detectedAt - a.detectedAt || a.id.localeCompare(b.id));
   const readings = demoTrucks.map((truck, index) => {
     const moving = truck.status === "on_route";

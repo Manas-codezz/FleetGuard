@@ -58,7 +58,23 @@ This document contains:
 
 Use Docker Compose for the quickest setup. The development simulation works without model weights or ESP32 hardware. Set up camera analysis separately if you want to test the video-to-hazard flow.
 
-Open the dashboard while signed out to explore eight fictional trucks. The demo updates every five seconds and keeps truck locations, speed, hazards, and alerts on the same timeline across the operational pages. **Pause demo** freezes the timeline as you navigate. Sign in to open your account workspace. See the [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md) for upcoming messaging, camera, and profile work.
+### Replay the eight-truck hackathon demo
+
+For the signed-out demo, a fresh checkout only needs the frontend. From the repository root, run:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the [dashboard](http://localhost:3000/dashboard) while signed out and select **Replay from start**. The same eight fictional trucks update every five seconds in a 90-second loop. **Pause demo** freezes the current scene while you move between pages. The timeline and scene buttons pause playback at the chosen point.
+
+1. At **0:00 Start**, check the eight-truck roster and see the stopped vehicle on **Live Map**.
+2. At **0:20 Debris**, select **DEMO-002** and compare its speed and advisory in **Speed Intelligence**. Open **Live Feed**, **Driver Messages**, **Notifications**, and **Risk Assessment** to follow the same incident.
+3. At **0:45 Pedestrian**, follow the new detection on the Bhopal–Obedullaganj corridor. At **1:20 All clear**, the map has no active demo hazards and the cleared events remain in the demo history until the next replay.
+
+Sign in to switch to the account workspace. Use the full-stack instructions below for saved telemetry, camera analysis, and registered devices. See the [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md).
 
 ### Option A · Docker Compose
 

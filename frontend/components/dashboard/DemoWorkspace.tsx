@@ -6,11 +6,20 @@ import { Badge } from "@/components/ui/Badge";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { useWorkspace } from "@/components/dashboard/workspacePreferences";
-import { DEMO_STEP_MS, demoSnapshot, demoTrucks, type DemoSnapshot } from "@/lib/demoFleet";
+import { DEMO_STEP_MS, DEMO_TOTAL_STEPS, demoCheckpoints, demoSnapshot, demoTrucks, type DemoSnapshot } from "@/lib/demoFleet";
 
 const clockKey = "fleet-guard-demo-clock";
 type Clock = { origin: number; elapsed: number; runningFrom: number | null };
-type DemoState = { snapshot: DemoSnapshot; selectedTruck: string; selectTruck: (id: string) => void; paused: boolean; toggle: () => void };
+type DemoState = {
+  snapshot: DemoSnapshot;
+  selectedTruck: string;
+  selectTruck: (id: string) => void;
+  paused: boolean;
+  ready: boolean;
+  toggle: () => void;
+  seek: (step: number) => void;
+  replay: () => void;
+};
 const DemoContext = createContext<DemoState | null>(null);
 
 function elapsedAt(clock: Clock, now: number) {
@@ -23,7 +32,11 @@ function readClock(now: number): Clock {
     if (stored && Number.isFinite(stored.origin) && Number.isFinite(stored.elapsed) && stored.elapsed >= 0
       && (stored.runningFrom === null || Number.isFinite(stored.runningFrom))) return stored;
   } catch { /* Keep the demo running when browser storage is unavailable. */ }
-  const clock = { origin: now, elapsed: 0, runningFrom: now };
+  const clock = {
+    origin: now,
+    elapsed: 0,
+    runningFrom: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? null : now,
+  };
   saveClock(clock);
   return clock;
 }
@@ -34,7 +47,7 @@ function saveClock(clock: Clock) {
 
 export function DemoWorkspace({ children }: { children: ReactNode }) {
   const token = useWorkspaceToken();
-  const [clock, setClock] = useState<Clock>({ origin: 0, elapsed: 0, runningFrom: 0 });
+  const [clock, setClock] = useState<Clock>({ origin: 0, elapsed: 0, runningFrom: null });
   const [tick, setTick] = useState(0);
   const [selectedTruck, selectTruck] = useState(demoTrucks[0].id);
   useEffect(() => {
@@ -63,16 +76,30 @@ export function DemoWorkspace({ children }: { children: ReactNode }) {
     };
   }, [clock, token]);
 
-  const snapshot = useMemo(() => demoSnapshot(tick, clock.origin), [tick, clock.origin]);
-  function toggle() {
-    const now = Date.now();
-    const next = { origin: clock.origin || now, elapsed: clock.origin ? elapsedAt(clock, now) : 0,
-      runningFrom: clock.runningFrom === null ? now : null };
+  const step = tick % DEMO_TOTAL_STEPS;
+  const runStartedAt = clock.origin + (tick - step) * DEMO_STEP_MS;
+  const snapshot = useMemo(() => demoSnapshot(step, runStartedAt), [step, runStartedAt]);
+  function apply(next: Clock) {
     saveClock(next);
     setClock(next);
     setTick(Math.floor(next.elapsed / DEMO_STEP_MS));
   }
-  return <DemoContext.Provider value={{ snapshot, selectedTruck, selectTruck, paused: clock.runningFrom === null, toggle }}>{children}</DemoContext.Provider>;
+  function toggle() {
+    const now = Date.now();
+    apply({ ...clock, elapsed: elapsedAt(clock, now), runningFrom: clock.runningFrom === null ? now : null });
+  }
+  function seek(target: number) {
+    const runStart = (tick - step) * DEMO_STEP_MS;
+    apply({ ...clock, elapsed: runStart + target * DEMO_STEP_MS, runningFrom: null });
+  }
+  function replay() {
+    const now = Date.now();
+    apply({ origin: now, elapsed: 0, runningFrom: now });
+  }
+  return <DemoContext.Provider value={{
+    snapshot, selectedTruck, selectTruck, paused: clock.runningFrom === null,
+    ready: Boolean(clock.origin), toggle, seek, replay,
+  }}>{children}</DemoContext.Provider>;
 }
 
 export function useDemoWorkspace() {
@@ -83,20 +110,47 @@ export function useDemoWorkspace() {
 
 export function DemoBanner() {
   const { tr } = useWorkspace();
-  const { paused, toggle } = useDemoWorkspace();
+  const { snapshot, ready, paused, toggle, replay, seek } = useDemoWorkspace();
   const [signIn, setSignIn] = useState(false);
+  const timelineLabel = tr("Demo timeline", "डेमो समयरेखा");
+  const totalSeconds = DEMO_TOTAL_STEPS * DEMO_STEP_MS / 1000;
+  const elapsedSeconds = snapshot.tick * DEMO_STEP_MS / 1000;
+  const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background-elevated/40 px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="warning">{tr("Demo data", "डेमो डेटा")}</Badge>
-        <p className="text-sm text-text-secondary">{paused ? tr("Demo paused", "डेमो रुका है") : tr("Eight fictional trucks · updates every 5 seconds", "आठ काल्पनिक ट्रक · हर 5 सेकंड में अपडेट")}</p>
+    <section aria-label={tr("Eight-truck demo", "आठ ट्रकों का डेमो")}
+      className="space-y-3 rounded-xl border border-border bg-background-elevated/40 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="warning">{tr("Demo data", "डेमो डेटा")}</Badge>
+          <p className="text-sm text-text-secondary" role="status">{paused ? tr("Demo paused", "डेमो रुका है") : tr("Eight fictional trucks · replaying", "आठ काल्पनिक ट्रक · डेमो चल रहा है")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="ghost" disabled={!ready} onClick={toggle}>{paused ? tr("Resume demo", "डेमो फिर चलाएँ") : tr("Pause demo", "डेमो रोकें")}</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={!ready} onClick={replay}>{tr("Replay from start", "शुरुआत से चलाएँ")}</Button>
+          <Button type="button" size="sm" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
+        </div>
       </div>
-      <div className="flex gap-2">
-        <Button type="button" variant="ghost" onClick={toggle}>{paused ? tr("Resume demo", "डेमो फिर चलाएँ") : tr("Pause demo", "डेमो रोकें")}</Button>
-        <Button type="button" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
+      <label className="block space-y-1 text-sm text-text-secondary">
+        <span className="flex flex-wrap justify-between gap-x-2">
+          <span>{timelineLabel}</span>
+          <span className="tabular-nums" aria-hidden>{formatTime(elapsedSeconds)} / {formatTime(totalSeconds)}</span>
+        </span>
+        <input type="range" className="block h-6 w-full cursor-pointer accent-primary" min={0} max={DEMO_TOTAL_STEPS - 1}
+          value={snapshot.tick} disabled={!ready} aria-label={timelineLabel}
+          aria-valuetext={tr(`${elapsedSeconds} of ${totalSeconds} seconds`, `${totalSeconds} में से ${elapsedSeconds} सेकंड`)}
+          onChange={(event) => seek(event.currentTarget.valueAsNumber)} />
+      </label>
+      <div className="flex flex-wrap gap-2" role="group" aria-label={tr("Jump to a demo scene", "डेमो दृश्य पर जाएँ")}>
+        {demoCheckpoints.map(({ step, label }) => (
+          <Button key={step} type="button" size="sm" variant="ghost" disabled={!ready}
+            aria-pressed={snapshot.tick === step} onClick={() => seek(step)}
+            className="aria-pressed:bg-primary/15 aria-pressed:text-primary-light">
+            {formatTime(step * DEMO_STEP_MS / 1000)} {tr(label[0], label[1])}
+          </Button>
+        ))}
       </div>
       {signIn && <WorkspaceDialog title={tr("Sign in", "साइन इन करें")} closeLabel={tr("Close", "बंद करें")} onClose={() => setSignIn(false)}><WorkspaceAccount allowRegistration /></WorkspaceDialog>}
-    </div>
+    </section>
   );
 }
 
