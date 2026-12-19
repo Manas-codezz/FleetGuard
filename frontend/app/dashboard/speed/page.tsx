@@ -1,361 +1,205 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { useEffect, useState } from "react";
+import { AlertTriangle, Gauge } from "lucide-react";
+import { SimulationControls } from "@/components/dashboard/SimulationControls";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import {
-  Gauge,
-  AlertTriangle,
-  MapPin,
-  TrendingUp,
-  TrendingDown,
-  RefreshCw,
-  Filter,
-  Download,
-  ExternalLink,
-  ChevronLeft,
-  ChevronRight,
-  CheckCircle,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { Select } from "@/components/ui/Select";
+import { simulationErrorMessage, useSimulation } from "@/hooks/useSimulation";
+import { apiClient } from "@/services/api";
+import type { SavedSpeedAdvisory, SimulationMapVehicle } from "@/types";
 
-const speedRecommendations = [
-  { id: "SR-001", segment: "HWY-101-A", location: "km 12.3 - Curve #442", current: 87, advisory: 65, limit: 100, type: "Curve", severity: "high", compliance: "Non-compliant", factors: ["Sharp curve (R=85m)", "Wet surface", "Limited visibility"] },
-  { id: "SR-002", segment: "HWY-101-B", location: "km 8.7 - School Zone", current: 65, advisory: 40, limit: 50, type: "Zone", severity: "critical", compliance: "Non-compliant", factors: ["School zone active", "Children present", "Crosswalk ahead"] },
-  { id: "SR-003", segment: "HWY-101-C", location: "km 3.1 - Construction", current: 72, advisory: 60, limit: 80, type: "Construction", severity: "medium", compliance: "Non-compliant", factors: ["Lane closure", "Workers present", "Uneven surface"] },
-  { id: "SR-004", segment: "HWY-101-A", location: "km 45.2 - Straight", current: 95, advisory: 95, limit: 100, type: "Open Road", severity: "safe", compliance: "Compliant", factors: ["Optimal conditions", "Clear visibility", "Dry surface"] },
-  { id: "SR-005", segment: "HWY-101-B", location: "km 15.4 - Merge", current: 60, advisory: 55, limit: 80, type: "Merge", severity: "low", compliance: "Non-compliant", factors: ["Traffic merging", "Reduced lanes", "Blind spot"] },
-  { id: "SR-006", segment: "HWY-101-C", location: "km 22.8 - Bridge", current: 78, advisory: 70, limit: 80, type: "Bridge", severity: "low", compliance: "Non-compliant", factors: ["Crosswinds", "Narrow lanes", "Ice potential"] },
-  { id: "SR-007", segment: "HWY-101-A", location: "km 33.1 - Tunnel", current: 82, advisory: 80, limit: 80, type: "Tunnel", severity: "safe", compliance: "Compliant", factors: ["Controlled environment", "Lighting active", "Ventilation OK"] },
-  { id: "SR-008", segment: "HWY-101-B", location: "km 5.6 - Intersection", current: 45, advisory: 50, limit: 60, type: "Intersection", severity: "safe", compliance: "Compliant", factors: ["Signal controlled", "Good visibility", "Dry pavement"] },
-];
+const sampleLimit = 20;
+const speedFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const momentFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "medium" });
 
-const severityColors: Record<string, string> = {
-  critical: "danger",
-  high: "danger",
-  medium: "warning",
-  low: "info",
-  safe: "success",
-};
+function showSpeed(speed: number) {
+  if (speed > 0 && speed < 0.01) return "<0.01 km/h";
+  return `${speedFormat.format(speed)} km/h`;
+}
 
-export default function SpeedIntelligence() {
-  const [filter, setFilter] = useState<string>("all");
-  const [search, setSearch] = useState("");
-  const [sortBy, setSortBy] = useState<string>("severity");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [page, setPage] = useState(1);
-  const pageSize = 5;
+function SpeedReading({ label, value }: { label: string; value: number }) {
+  return (
+    <Card variant="elevated" padding="md">
+      <dt className="text-body-sm text-text-secondary">{label}</dt>
+      <dd className="mt-1 text-heading-lg font-mono font-bold text-text-primary">{showSpeed(value)}</dd>
+    </Card>
+  );
+}
 
-  const filtered = speedRecommendations
-    .filter((r) => filter === "all" || r.severity === filter)
-    .filter((r) => r.segment.toLowerCase().includes(search.toLowerCase()) || r.location.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => {
-      const severityOrder = { critical: 5, high: 4, medium: 3, low: 2, safe: 1 };
-      const aVal = sortBy === "severity" ? severityOrder[a.severity as keyof typeof severityOrder] : a.current;
-      const bVal = sortBy === "severity" ? severityOrder[b.severity as keyof typeof severityOrder] : b.current;
-      return sortOrder === "asc" ? aVal - bVal : bVal - aVal;
-    });
+function ViolationHistory({ vehicle }: { vehicle: SimulationMapVehicle }) {
+  const [windowMinutes, setWindowMinutes] = useState(15);
+  const [history, setHistory] = useState<{ minutes: number; records: SavedSpeedAdvisory[] }>();
+  const [error, setError] = useState("");
+  const records = history?.minutes === windowMinutes ? history.records : undefined;
+  const vehicleId = vehicle.vehicle_id;
 
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const totalPages = Math.ceil(filtered.length / pageSize);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      try {
+        const startTime = windowMinutes
+          ? new Date(Date.now() - windowMinutes * 60_000).toISOString()
+          : undefined;
+        const latest = await apiClient.getSpeedViolations(vehicleId, {
+          startTime, source: "simulated", limit: sampleLimit,
+        });
+        if (cancelled) return;
+        setHistory({ minutes: windowMinutes, records: latest });
+        setError("");
+      } catch (failure) {
+        if (cancelled) return;
+        setError(simulationErrorMessage(failure));
+      }
+      timer = setTimeout(load, 2000);
+    }
+    void load();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [vehicleId, windowMinutes]);
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <Card variant="elevated" padding="none">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border p-5">
         <div>
-          <h1 className="text-display-md font-bold text-text-primary">Speed Intelligence</h1>
-          <p className="text-body-lg text-text-secondary mt-1">
-            Dynamic speed advisories based on road geometry, weather, traffic & hazards
+          <CardTitle>Violation history</CardTitle>
+          <p className="mt-1 text-body-sm text-text-secondary">
+            Latest {sampleLimit} saved samples above the advisory for {vehicle.label}.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <Button variant="outline" iconLeft={<RefreshCw className="w-4 h-4" />}>Refresh</Button>
-          <Button variant="outline" iconLeft={<Download className="w-4 h-4" />}>Export</Button>
+        <div className="w-48">
+          <Select
+            aria-label="History time range"
+            value={windowMinutes}
+            onChange={(event) => {
+              setError("");
+              setWindowMinutes(Number(event.currentTarget.value));
+            }}
+          >
+            <option value={15}>Last 15 minutes</option>
+            <option value={60}>Last hour</option>
+            <option value={0}>All time</option>
+          </Select>
         </div>
-      </div>
-
-      {/* Summary Stats */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-danger/10 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-danger-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">
-                {speedRecommendations.filter((r) => r.severity === "critical" || r.severity === "high").length}
-              </div>
-              <div className="text-caption text-text-secondary">Critical/High Alerts</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-warning/10 flex items-center justify-center">
-              <Gauge className="w-5 h-5 text-warning-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">
-                {speedRecommendations.filter((r) => r.compliance === "Non-compliant").length}
-              </div>
-              <div className="text-caption text-text-secondary">Non-Compliant</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Gauge className="w-5 h-5 text-primary-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">
-                {Math.round(speedRecommendations.reduce((sum, r) => sum + r.advisory, 0) / speedRecommendations.length)}
-              </div>
-              <div className="text-caption text-text-secondary">Avg Advisory (km/h)</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-              <CheckCircle className="w-5 h-5 text-success-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">
-                {speedRecommendations.filter((r) => r.compliance === "Compliant").length}
-              </div>
-              <div className="text-caption text-text-secondary">Compliant Vehicles</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-info/10 flex items-center justify-center">
-              <MapPin className="w-5 h-5 text-info-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">8</div>
-              <div className="text-caption text-text-secondary">Active Segments</div>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Filters & Search */}
-      <Card variant="elevated" padding="md">
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="flex-1 max-w-md">
-            <Input
-              placeholder="Search segment, location..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              iconLeft={<Filter className="w-4 h-4" />}
-            />
-          </div>
-          <div className="flex items-center gap-3">
-            <select
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              className="px-4 py-2 bg-background-elevated border border-border rounded-xl text-text-primary text-body-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-            >
-              <option value="all">All Severities</option>
-              <option value="critical">Critical</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-              <option value="safe">Safe</option>
-            </select>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="px-4 py-2 bg-background-elevated border border-border rounded-xl text-text-primary text-body-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-            >
-              <option value="severity">Sort by Severity</option>
-              <option value="current">Sort by Current Speed</option>
-              <option value="advisory">Sort by Advisory</option>
-            </select>
-            <Button variant="ghost" size="sm" onClick={() => setSortOrder(sortOrder === "asc" ? "desc" : "asc")}>
-              {sortOrder === "asc" ? <TrendingUp className="w-4 h-4" /> : <TrendingDown className="w-4 h-4" />}
-            </Button>
-          </div>
-        </div>
-      </Card>
-
-      {/* Recommendations Table */}
-      <Card variant="elevated" padding="none">
-        <CardHeader className="p-6 border-b border-border">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>Speed Recommendations</CardTitle>
-              <p className="text-body-sm text-text-secondary mt-1">
-                {filtered.length} recommendations • Page {page} of {totalPages}
-              </p>
-            </div>
-            <Button variant="ghost" size="sm" iconRight={<ExternalLink className="w-4 h-4" />}>
-              Full View
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
+      </CardHeader>
+      <CardContent className="p-0">
+        {error && <p role="alert" className="px-5 pt-4 text-danger-light">History could not refresh. {error}</p>}
+        {records?.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border bg-background-elevated/50">
-                  <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Segment</th>
-                  <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Location</th>
-                  <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Type</th>
-                  <th className="px-6 py-3 text-right text-caption font-medium text-text-muted uppercase tracking-wider">Current</th>
-                  <th className="px-6 py-3 text-right text-caption font-medium text-text-muted uppercase tracking-wider">Advisory</th>
-                  <th className="px-6 py-3 text-right text-caption font-medium text-text-muted uppercase tracking-wider">Limit</th>
-                  <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Severity</th>
-                  <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Compliance</th>
-                  <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Factors</th>
+            <table className="w-full whitespace-nowrap text-left text-body-sm">
+              <thead className="border-b border-border bg-background-elevated/50 text-text-secondary">
+                <tr>
+                  <th scope="col" className="px-5 py-3">Recorded</th>
+                  <th scope="col" className="px-5 py-3">Vehicle speed</th>
+                  <th scope="col" className="px-5 py-3">Saved advisory</th>
+                  <th scope="col" className="px-5 py-3">Above advisory</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {paginated.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-background-elevated/50 transition-colors">
-                    <td className="px-6 py-4 font-mono text-text-primary">{rec.segment}</td>
-                    <td className="px-6 py-4 text-text-secondary">{rec.location}</td>
-                    <td className="px-6 py-4">
-                      <Badge variant="neutral" size="sm">{rec.type}</Badge>
+                {records.map((record) => (
+                  <tr key={record.id}>
+                    <td className="px-5 py-3">
+                      <time dateTime={record.created_at}>{momentFormat.format(new Date(record.created_at))}</time>
                     </td>
-                    <td className="px-6 py-4 text-right font-mono font-medium text-text-primary">{rec.current} km/h</td>
-                    <td className="px-6 py-4 text-right font-mono font-medium text-primary-light">{rec.advisory} km/h</td>
-                    <td className="px-6 py-4 text-right font-mono text-text-muted">{rec.limit} km/h</td>
-                    <td className="px-6 py-4">
-                      <Badge variant={severityColors[rec.severity] as any} size="sm" dot>
-                        {rec.severity.charAt(0).toUpperCase() + rec.severity.slice(1)}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4">
-                      <Badge variant={rec.compliance === "Compliant" ? "success" : "danger"} size="sm">
-                        {rec.compliance}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex flex-wrap gap-1">
-                        {rec.factors.slice(0, 2).map((factor, i) => (
-                          <Badge key={i} variant="neutral" size="xs" className="max-w-[120px] truncate">
-                            {factor}
-                          </Badge>
-                        ))}
-                        {rec.factors.length > 2 && (
-                          <Badge variant="neutral" size="xs">+{rec.factors.length - 2} more</Badge>
-                        )}
-                      </div>
+                    <td className="px-5 py-3 font-mono">{showSpeed(record.current_speed_kph)}</td>
+                    <td className="px-5 py-3 font-mono">{showSpeed(record.recommended_speed_kph)}</td>
+                    <td className="px-5 py-3 font-mono text-warning-light">
+                      {showSpeed(record.current_speed_kph - record.recommended_speed_kph)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="p-4 border-t border-border flex items-center justify-between">
-              <span className="text-body-sm text-text-secondary">
-                Showing {(page - 1) * pageSize + 1} to {Math.min(page * pageSize, filtered.length)} of {filtered.length} results
-              </span>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>
-                  <ChevronLeft className="w-4 h-4" />
-                </Button>
-                {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                  <Button
-                    key={p}
-                    variant={page === p ? "primary" : "ghost"}
-                    size="sm"
-                    onClick={() => setPage(p)}
-                    className="w-8 h-8"
-                  >
-                    {p}
-                  </Button>
-                ))}
-                <Button variant="ghost" size="sm" disabled={page === totalPages} onClick={() => setPage(page + 1)}>
-                  <ChevronRight className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Detail Panel - Mock selection */}
-      <Card variant="elevated" padding="lg">
-        <CardHeader>
-          <CardTitle>Segment Analysis: HWY-101-A Curve #442</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid sm:grid-cols-3 gap-6">
-            <div className="space-y-4">
-              <h4 className="font-medium text-text-primary">Speed Profile</h4>
-              <div className="space-y-3">
-                <div className="flex items-center justify-between p-3 bg-background-elevated rounded-xl">
-                  <span className="text-body-sm text-text-secondary">Posted Limit</span>
-                  <span className="font-mono font-bold text-text-primary">100 km/h</span>
-                </div>
-                <div className="flex items-center justify-between p-3 bg-background-elevated rounded-xl">
-                  <span className="text-body-sm text-text-secondary">Dynamic Advisory</span>
-                  <span className="font-mono font-bold text-primary-light">65 km/h</span>
-                </div>
-                <div className="flex items-center justify-between p-3 bg-background-elevated rounded-xl">
-                  <span className="text-body-sm text-text-secondary">Current Vehicle Speed</span>
-                  <span className="font-mono font-bold text-danger-light">87 km/h</span>
-                </div>
-                <div className="flex items-center justify-between p-3 bg-background-elevated rounded-xl border border-danger/30">
-                  <span className="text-body-sm text-text-secondary">Exceedance</span>
-                  <span className="font-mono font-bold text-danger-light">+22 km/h (34%)</span>
-                </div>
-              </div>
-            </div>
-            <div className="space-y-4">
-              <h4 className="font-medium text-text-primary">Risk Factors</h4>
-              <div className="space-y-2">
-                {[
-                  { factor: "Curve Radius", value: "85m", risk: "high" },
-                  { factor: "Surface Condition", value: "Wet", risk: "high" },
-                  { factor: "Visibility", value: "180m", risk: "medium" },
-                  { factor: "Superelevation", value: "4%", risk: "low" },
-                  { factor: "Traffic Density", value: "Moderate", risk: "low" },
-                ].map((f) => (
-                  <div key={f.factor} className="flex items-center justify-between p-3 bg-background-elevated rounded-xl">
-                    <span className="text-body-sm text-text-secondary">{f.factor}</span>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={f.risk as any} size="xs">{f.value}</Badge>
-                      <Badge variant={f.risk as any} size="xs" dot>{f.risk}</Badge>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-4">
-              <h4 className="font-medium text-text-primary">Recommendations</h4>
-              <div className="space-y-2">
-                {[
-                  "Reduce speed to 65 km/h before curve entry",
-                  "Activate curve warning 500m prior",
-                  "Broadcast V2V advisory to following vehicles",
-                  "Log violation for authority review",
-                  "Schedule road surface inspection",
-                ].map((rec, i) => (
-                  <div key={i} className="flex items-start gap-3 p-3 bg-background-elevated rounded-xl">
-                    <span className="w-5 h-5 flex-shrink-0 flex items-center justify-center bg-primary/10 rounded-full text-primary-light text-caption font-medium">{i + 1}</span>
-                    <span className="text-body-sm text-text-secondary mt-0.5">{rec}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+        ) : !error && (
+          <p className="p-5 text-text-secondary">
+            {records ? "No advisory violations in this time range." : "Loading saved violations…"}
+          </p>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
+export default function SpeedIntelligence() {
+  const simulation = useSimulation();
+  const [vehicleId, setVehicleId] = useState("");
+  const { sessionReady, signedIn, status, vehicles, feedError } = simulation;
+  const vehicle = vehicles.find((entry) => entry.vehicle_id === vehicleId) ?? vehicles[0];
+  const advisory = vehicle?.advisory;
+  const excess = vehicle ? vehicle.speed_kph - vehicle.advisory.recommended_speed_kph : 0;
+  const running = Boolean(status?.running);
+  const live = running && !simulation.pending && !feedError && Boolean(vehicle
+    && Date.parse(vehicle.advisory.valid_until) > Date.now()
+    && Date.now() - Date.parse(vehicle.timestamp) < Math.max(5000, (status?.config.update_interval_ms ?? 1000) * 3));
+  const warning = live && excess > 0;
 
-
-
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-display-md font-bold text-text-primary">Speed Intelligence</h1>
+        <p className="mt-1 text-body-lg text-text-secondary">Vehicle speed, saved advisories, and violations from the simulation.</p>
+      </header>
+      <SimulationControls simulation={simulation} />
+      {sessionReady && !signedIn && (
+        <p className="text-text-secondary">Sign in to view your simulated vehicles and their saved history.</p>
+      )}
+      {signedIn && !vehicle && !feedError && (
+        <Card variant="elevated" padding="md">
+          <p className="text-text-secondary">
+            {status ? "Start the simulation to see speed readings and advisories." : "Loading simulated vehicles…"}
+          </p>
+        </Card>
+      )}
+      {vehicle && advisory && (
+        <>
+          <section aria-labelledby="vehicle-speed-title" className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 id="vehicle-speed-title" className="flex items-center gap-2 text-heading-md font-semibold">
+                  <Gauge className="h-5 w-5 text-primary-light" aria-hidden /> Vehicle speed
+                </h2>
+                <p className="mt-1 text-body-sm text-text-secondary">
+                  Recorded <time dateTime={vehicle.timestamp}>{momentFormat.format(new Date(vehicle.timestamp))}</time>
+                </p>
+              </div>
+              <div className="flex items-end gap-3">
+                <Badge variant={live ? "success" : "neutral"}>{live ? "Live" : "Last saved"}</Badge>
+                <Select label="Vehicle" value={vehicle.vehicle_id} onChange={(event) => setVehicleId(event.currentTarget.value)}>
+                  {vehicles.map((entry) => <option key={entry.vehicle_id} value={entry.vehicle_id}>{entry.label}</option>)}
+                </Select>
+              </div>
+            </div>
+            <dl className="grid gap-3 sm:grid-cols-3">
+              <SpeedReading label={live ? "Current speed" : "Last recorded speed"} value={vehicle.speed_kph} />
+              <SpeedReading label="Saved advisory" value={advisory.recommended_speed_kph} />
+              <SpeedReading label={advisory.road_segment_id ? "Posted speed limit" : "Default simulation limit"} value={advisory.posted_speed_limit_kph} />
+            </dl>
+            <div className={`flex items-center gap-3 rounded-xl border p-4 ${warning ? "border-warning/40 bg-warning/10 text-warning-light" : "border-border bg-background-elevated text-text-secondary"}`}>
+              {warning && <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden />}
+              <div>
+                <p role="status" className="font-semibold">
+                  {live ? (warning ? "Speed warning: above advisory" : "Within the advisory") : running ? "Waiting for fresh telemetry" : "Simulation paused"}
+                </p>
+                {warning && <p className="text-body-sm">{vehicle.label} is {showSpeed(excess)} above the saved advisory.</p>}
+              </div>
+            </div>
+            {advisory.factors.length > 0 && (
+              <Card variant="elevated" padding="md">
+                <CardTitle>Advisory factors</CardTitle>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-body-sm text-text-secondary">
+                  {advisory.factors.map((factor, index) => <li key={`${factor.type}-${index}`}>{factor.description}</li>)}
+                </ul>
+              </Card>
+            )}
+          </section>
+          <ViolationHistory key={vehicle.vehicle_id} vehicle={vehicle} />
+        </>
+      )}
+    </div>
+  );
+}
