@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.core.config import settings
 from app.api.v1.routes import simulation
-from app.engines import risk_engine
+from app.engines import risk_engine, speed_engine
+from app.integrations.weather import WeatherCondition, WeatherSnapshot
 
 
 pytestmark = pytest.mark.skipif(
@@ -83,6 +84,17 @@ def test_detection_uses_matching_telemetry_and_leaves_unlocated_frames_unmapped(
 @pytest.mark.skipif(not os.getenv("CAMERA_SAMPLE_VIDEO"), reason="Set CAMERA_SAMPLE_VIDEO and YOLO_MODEL_PATH for real inference")
 def test_two_vehicle_simulation_from_telemetry_to_video_v2v_and_risk(monkeypatch):
     sample = Path(os.environ["CAMERA_SAMPLE_VIDEO"])
+
+    async def clear_weather(lat, lon):
+        return WeatherSnapshot(
+            condition=WeatherCondition.CLEAR, temperature_c=22, humidity_percent=50,
+            wind_speed_kph=0, wind_direction_degrees=0, visibility_meters=10_000,
+            precipitation_mm=0, cloud_cover_percent=0, weather_code=800, description="clear",
+            timestamp=datetime.now(timezone.utc), location={"lat": lat, "lon": lon},
+        )
+
+    # Keep advisories comparable across the unique route used by each test run.
+    monkeypatch.setattr(speed_engine, "get_weather_for_location", clear_weather)
     # Give this run its own location so open hazards from earlier demos cannot affect the score.
     longitude = -110 - (uuid4().int % 20_000_000) / 1_000_000
     latitude = 48 + (uuid4().int % 10_000_000) / 1_000_000
