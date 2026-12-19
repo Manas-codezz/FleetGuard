@@ -20,6 +20,7 @@ from app.api.v1.routes import (
     authority,
     v2v,
     devices,
+    driver_messages,
     gateway,
     simulation,
     hotspots,
@@ -39,6 +40,7 @@ api_router.include_router(roads.router, prefix="/roads", tags=["Road Segments"])
 api_router.include_router(infrastructure.router, prefix="/infrastructure", tags=["Infrastructure Reports"])
 api_router.include_router(authority.router, prefix="/authority", tags=["Authority Actions"])
 api_router.include_router(v2v.router, prefix="/v2v", tags=["V2V Communication"])
+api_router.include_router(driver_messages.router, prefix="/driver-messages", tags=["Driver Text"])
 api_router.include_router(devices.router, prefix="/devices", tags=["Device Management"])
 api_router.include_router(gateway.router, prefix="/gateway", tags=["Gateway"])
 api_router.include_router(simulation.router, prefix="/simulation", tags=["Simulation"])
