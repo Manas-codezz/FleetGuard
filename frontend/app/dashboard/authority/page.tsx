@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoOperations } from "@/components/dashboard/DemoOperationsViews";
+
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge, type BadgeProps } from "@/components/ui/Badge";
@@ -72,6 +75,10 @@ const priorityColors: Record<string, BadgeProps["variant"]> = {
 };
 
 export default function AuthorityDashboard() {
+  return <DemoBoundary demo={<DemoOperations view="authority" />}><AuthorityDashboardContent /></DemoBoundary>;
+}
+
+function AuthorityDashboardContent() {
   const [actions, setActions] = useState<AuthorityAction[]>([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);

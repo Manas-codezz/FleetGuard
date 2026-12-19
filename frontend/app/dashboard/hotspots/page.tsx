@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoOperations } from "@/components/dashboard/DemoOperationsViews";
+
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge, type BadgeProps } from "@/components/ui/Badge";
@@ -49,6 +52,10 @@ const severityLabelColors: Record<string, string> = {
 };
 
 export default function HotspotDashboard() {
+  return <DemoBoundary demo={<DemoOperations view="hotspots" />}><HotspotDashboardContent /></DemoBoundary>;
+}
+
+function HotspotDashboardContent() {
   const [gridHotspots, setGridHotspots] = useState<GridCellHotspot[]>([]);
   const [segmentHotspots, setSegmentHotspots] = useState<any[]>([]);
   const [statistics, setStatistics] = useState<HotspotStatistics | null>(null);

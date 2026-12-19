@@ -58,7 +58,7 @@ This document contains:
 
 Use Docker Compose for the quickest setup. The development simulation works without model weights or ESP32 hardware. Set up camera analysis separately if you want to test the video-to-hazard flow.
 
-Open the dashboard while signed out to explore eight fictional trucks and demo metrics that update every five seconds. The [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md) tracks the rest of the demo, messaging, camera, and profile work.
+Open the dashboard while signed out to explore eight fictional trucks. The demo updates every five seconds and keeps truck locations, speed, hazards, and alerts on the same timeline across the operational pages. **Pause demo** freezes the timeline as you navigate. Sign in to open your account workspace. See the [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md) for upcoming messaging, camera, and profile work.
 
 ### Option A · Docker Compose
 
@@ -149,7 +149,7 @@ With native PostgreSQL, create a development database and user, then set `DATABA
 
 ### Run your first simulation
 
-1. Open [Simulation Operations](http://localhost:3000/dashboard/map/operations). Select **Create an account** and register a driver, or **Sign in** with an existing account.
+1. Open [Simulation Operations](http://localhost:3000/dashboard/map/operations). Select **Sign in** on the demo banner, then register a driver or sign in with an existing account.
 2. Select **Start simulation**. Keep a simulation view open to advance playback. Select a vehicle on the map to see its current speed and saved advisory.
 3. Open [Speed Intelligence](http://localhost:3000/dashboard/speed) to see speed warnings and saved violations. Open [Risk Assessment](http://localhost:3000/dashboard/risk) to see the score breakdown and driver alert history.
 4. To try a two-vehicle run, stop the current simulation and open [V2V Operations](http://localhost:3000/dashboard/v2v/operations). Select **Start two-vehicle simulation**. Use the position shown for **SIM-001** when analyzing a sample clip so the saved hazard is within sharing range.

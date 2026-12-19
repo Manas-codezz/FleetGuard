@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoOperations } from "@/components/dashboard/DemoOperationsViews";
+
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge, type BadgeProps } from "@/components/ui/Badge";
@@ -74,6 +77,10 @@ const statusColors: Record<InfrastructureIssueStatus, BadgeProps["variant"]> = {
 };
 
 export default function InfrastructureReports() {
+  return <DemoBoundary demo={<DemoOperations view="infrastructure" />}><InfrastructureReportsContent /></DemoBoundary>;
+}
+
+function InfrastructureReportsContent() {
   const [reports, setReports] = useState<InfrastructureReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [total, setTotal] = useState(0);

@@ -1,5 +1,8 @@
 "use client";
 
+import { DemoBoundary } from "@/components/dashboard/DemoWorkspace";
+import { DemoOperations } from "@/components/dashboard/DemoOperationsViews";
+
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -89,6 +92,10 @@ const driverPerformance = [
 ];
 
 export default function Analytics() {
+  return <DemoBoundary demo={<DemoOperations view="analytics" />}><AnalyticsContent /></DemoBoundary>;
+}
+
+function AnalyticsContent() {
   const [timeRange, setTimeRange] = useState<string>("7d");
   const [metric, setMetric] = useState<string>("trips");
 
