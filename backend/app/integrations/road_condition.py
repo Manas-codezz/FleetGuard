@@ -215,13 +215,13 @@ class RoadConditionAnalyzer:
         if not self.db:
             return 0
         try:
-            from app.models.road import HazardEvent as HazardModel
+            from app.models.hazard import HazardEvent as HazardModel
             from sqlalchemy import select, func
 
             result = await self.db.execute(
                 select(func.count(HazardModel.id)).where(
                     HazardModel.road_segment_id == segment_id,
-                    HazardModel.status == "active",
+                    HazardModel.status.in_(["active", "acknowledged"]),
                     HazardModel.expires_at > datetime.now(timezone.utc),
                 )
             )
@@ -235,13 +235,13 @@ class RoadConditionAnalyzer:
         if not self.db:
             return []
         try:
-            from app.models.road import HazardEvent as HazardModel
+            from app.models.hazard import HazardEvent as HazardModel
             from sqlalchemy import select
 
             result = await self.db.execute(
                 select(HazardModel).where(
                     HazardModel.road_segment_id == segment_id,
-                    HazardModel.status == "active",
+                    HazardModel.status.in_(["active", "acknowledged"]),
                     HazardModel.expires_at > datetime.now(timezone.utc),
                 ).limit(20)
             )
@@ -258,7 +258,7 @@ class RoadConditionAnalyzer:
         if not self.db:
             return 0
         try:
-            from app.models.road import InfrastructureReport as InfraModel
+            from app.models.infrastructure import InfrastructureReport as InfraModel
             from sqlalchemy import select, func
 
             result = await self.db.execute(
@@ -277,7 +277,7 @@ class RoadConditionAnalyzer:
         if not self.db:
             return False
         try:
-            from app.models.road import InfrastructureReport as InfraModel
+            from app.models.infrastructure import InfrastructureReport as InfraModel
             from sqlalchemy import select
 
             result = await self.db.execute(

@@ -4,27 +4,27 @@ ROADGUARD 360 - Speed Intelligence Routes (Build 2)
 Speed recommendation and monitoring endpoints.
 """
 
-from typing import Optional, List
+from typing import Literal, Optional, List
 from uuid import UUID
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy import select, desc
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.routes.auth import get_current_active_user
 from app.core.database import get_db
 from app.core.logging import get_logger
-from app.engines.speed_engine import get_speed_engine, SpeedContext
+from app.engines.speed_engine import calculate_and_store_recommendation, SpeedContext
 from app.models.vehicle import Vehicle as VehicleModel
+from app.models.user import User
 from app.models.road import RoadSegment as RoadSegmentModel, SpeedRecommendationModel
 from app.schemas.speed import (
     SpeedRecommendation,
     SpeedRecommendationRequest,
     SpeedRecommendationResponse,
-    SpeedFactor,
     RoadSegmentSpeedProfile,
 )
-from app.schemas.road import RoadSegment as RoadSegmentSchema
 
 logger = get_logger(__name__)
 
@@ -92,27 +92,35 @@ async def get_speed_recommendation(
         traffic_density="free_flow",  # TODO: integrate traffic service
     )
 
-    # Calculate recommendation using engine (async - fetches weather/road conditions)
-    engine = get_speed_engine()
-    recommendation = await engine.calculate_recommendation_async(context)
+    return await calculate_and_store_recommendation(db, context, source="engine")
 
-    # Store in history
-    speed_record = SpeedRecommendationModel(
-        vehicle_id=request.vehicle_id,
-        road_segment_id=request.road_segment_id,
-        location=request.location,
-        current_speed_kph=request.current_speed_kph,
-        recommended_speed_kph=recommendation.recommended_speed_kph,
-        posted_speed_limit_kph=recommendation.posted_speed_limit_kph,
-        risk_level=recommendation.risk_level,
-        factors=[f.model_dump() for f in recommendation.factors],
-        valid_until=recommendation.valid_until,
-        source="engine",
-    )
-    db.add(speed_record)
-    await db.commit()
 
-    return recommendation
+async def read_speed_history(
+    db: AsyncSession,
+    user: User,
+    vehicle_id: UUID,
+    start_time: datetime | None,
+    end_time: datetime | None,
+    limit: int,
+    source: str | None,
+    *,
+    violations_only: bool = False,
+) -> list[SpeedRecommendationModel]:
+    vehicle = await db.get(VehicleModel, vehicle_id)
+    if vehicle is None or (vehicle.owner_id != user.id and user.role not in {"authority", "admin"}):
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+
+    record = SpeedRecommendationModel
+    query = select(record).where(record.vehicle_id == vehicle_id)
+    if violations_only:
+        query = query.where(record.current_speed_kph > record.recommended_speed_kph)
+    if source:
+        query = query.where(record.source == source)
+    if start_time:
+        query = query.where(record.created_at >= start_time)
+    if end_time:
+        query = query.where(record.created_at <= end_time)
+    return list(await db.scalars(query.order_by(record.created_at.desc(), record.id.desc()).limit(limit)))
 
 
 @router.get(
@@ -125,42 +133,12 @@ async def get_speed_history(
     start_time: Optional[datetime] = Query(None),
     end_time: Optional[datetime] = Query(None),
     limit: int = Query(100, ge=1, le=1000),
+    source: Literal["simulated", "engine"] | None = None,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get historical speed recommendations for a vehicle."""
-    logger.info("speed_history_requested", vehicle_id=str(vehicle_id))
-
-    query = select(SpeedRecommendationModel).where(
-        SpeedRecommendationModel.vehicle_id == vehicle_id
-    )
-
-    if start_time:
-        query = query.where(SpeedRecommendationModel.created_at >= start_time)
-    if end_time:
-        query = query.where(SpeedRecommendationModel.created_at <= end_time)
-
-    query = query.order_by(desc(SpeedRecommendationModel.created_at)).limit(limit)
-
-    result = await db.execute(query)
-    records = result.scalars().all()
-
-    return [
-        SpeedRecommendation(
-            id=r.id,
-            vehicle_id=r.vehicle_id,
-            road_segment_id=r.road_segment_id,
-            location=r.location,
-            current_speed_kph=r.current_speed_kph,
-            recommended_speed_kph=r.recommended_speed_kph,
-            posted_speed_limit_kph=r.posted_speed_limit_kph,
-            factors=[SpeedFactor(**f) for f in r.factors],
-            risk_level=r.risk_level,
-            valid_until=r.valid_until,
-            source=r.source,
-            created_at=r.created_at,
-        )
-        for r in records
-    ]
+    return await read_speed_history(db, user, vehicle_id, start_time, end_time, limit, source)
 
 
 @router.get(
@@ -173,43 +151,14 @@ async def get_speed_violations(
     start_time: Optional[datetime] = Query(None),
     end_time: Optional[datetime] = Query(None),
     limit: int = Query(100, ge=1, le=1000),
+    source: Literal["simulated", "engine"] | None = None,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get speed violations (exceeded recommended speed) for a vehicle."""
-    logger.info("speed_violations_requested", vehicle_id=str(vehicle_id))
-
-    query = select(SpeedRecommendationModel).where(
-        SpeedRecommendationModel.vehicle_id == vehicle_id,
-        SpeedRecommendationModel.current_speed_kph > SpeedRecommendationModel.recommended_speed_kph,
+    return await read_speed_history(
+        db, user, vehicle_id, start_time, end_time, limit, source, violations_only=True,
     )
-
-    if start_time:
-        query = query.where(SpeedRecommendationModel.created_at >= start_time)
-    if end_time:
-        query = query.where(SpeedRecommendationModel.created_at <= end_time)
-
-    query = query.order_by(desc(SpeedRecommendationModel.created_at)).limit(limit)
-
-    result = await db.execute(query)
-    records = result.scalars().all()
-
-    return [
-        SpeedRecommendation(
-            id=r.id,
-            vehicle_id=r.vehicle_id,
-            road_segment_id=r.road_segment_id,
-            location=r.location,
-            current_speed_kph=r.current_speed_kph,
-            recommended_speed_kph=r.recommended_speed_kph,
-            posted_speed_limit_kph=r.posted_speed_limit_kph,
-            factors=[SpeedFactor(**f) for f in r.factors],
-            risk_level=r.risk_level,
-            valid_until=r.valid_until,
-            source=r.source,
-            created_at=r.created_at,
-        )
-        for r in records
-    ]
 
 
 @router.get(

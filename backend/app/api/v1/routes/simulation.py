@@ -1,377 +1,295 @@
-"""
-ROADGUARD 360 - Simulation Routes
+"""Authenticated, workspace-local driver simulation."""
 
-Simulation control and configuration endpoints.
-Provides simulated vehicle data for development and testing.
-"""
+from asyncio import Lock
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from math import atan2, cos, degrees, radians
+from uuid import UUID
 
-from typing import Optional, List, Dict, Any
-from uuid import UUID, uuid4
-from datetime import datetime, timezone, timedelta
-from random import uniform, choice, randint, random
-
-from fastapi import APIRouter, Depends, HTTPException, status, Query
-from sqlalchemy import select, func
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.routes.auth import get_current_active_user
+from app.core.config import settings
 from app.core.database import get_db
-from app.core.logging import get_logger
-from app.models.vehicle import Vehicle as VehicleModel
-from app.models.telemetry import VehicleTelemetry as TelemetryModel
-from app.models.road import RoadSegment as RoadSegmentModel
-from app.engines.speed_engine import get_speed_engine, SpeedContext
+from app.core.geo import distance_m
+from app.engines.speed_engine import SpeedContext, calculate_and_store_recommendation
+from app.models.road import RoadSegment
+from app.models.telemetry import VehicleTelemetry
+from app.models.user import User
+from app.models.vehicle import Vehicle
 from app.schemas.simulation import (
+    SimulatedVehicleData,
     SimulationConfig,
     SimulationConfigUpdate,
-    SimulationStatus,
-    SimulatedVehicleData,
+    SimulationMapVehicle,
     SimulationStartRequest,
+    SimulationStatus,
 )
-
-logger = get_logger(__name__)
+from app.services.risk_history import lock_risk_vehicles, record_risk_assessments
+from app.services.device_service import record_simulated_heartbeats
+from app.services.simulation_snapshot import read_saved_simulation_snapshot
 
 router = APIRouter()
-
-# In-memory simulation state (in production, use Redis or database)
-_simulation_state = {
-    "running": False,
-    "config": SimulationConfig(
-        vehicle_count=10,
-        update_interval_ms=1000,
-        map_bounds={
-            "north": 37.8,
-            "south": 37.7,
-            "east": -122.3,
-            "west": -122.5,
-        },
-        speed_range_kph=[30, 100],
-        hazard_probability=0.05,
-        weather_cycle_enabled=True,
-    ),
-    "vehicles": [],
-    "last_update": None,
-}
-
-# Predefined routes for simulated vehicles (simplified)
-_SIMULATED_ROUTES = [
-    # Highway 101 North
-    [
-        {"lat": 37.7749, "lng": -122.4194},
-        {"lat": 37.7849, "lng": -122.4094},
-        {"lat": 37.7949, "lng": -122.3994},
-        {"lat": 37.8049, "lng": -122.3894},
-        {"lat": 37.8149, "lng": -122.3794},
-    ],
-    # Highway 101 South
-    [
-        {"lat": 37.8149, "lng": -122.3794},
-        {"lat": 37.8049, "lng": -122.3894},
-        {"lat": 37.7949, "lng": -122.3994},
-        {"lat": 37.7849, "lng": -122.4094},
-        {"lat": 37.7749, "lng": -122.4194},
-    ],
-    # Local arterial
-    [
-        {"lat": 37.7800, "lng": -122.4200},
-        {"lat": 37.7850, "lng": -122.4150},
-        {"lat": 37.7900, "lng": -122.4100},
-        {"lat": 37.7950, "lng": -122.4050},
-    ],
+DEMO_ROADS = ("HWY-101 Northbound", "HWY-101 Southbound", "Main St - Arterial")
+FALLBACK_ROUTE = [
+    {"lat": 37.7749, "lng": -122.4194},
+    {"lat": 37.7849, "lng": -122.4094},
+    {"lat": 37.7949, "lng": -122.3994},
 ]
 
 
-@router.get(
-    "/config",
-    response_model=SimulationConfig,
-    summary="Get current simulation configuration",
-)
-async def get_simulation_config():
-    """Get the current simulation configuration."""
-    return _simulation_state["config"]
-
-
-@router.patch(
-    "/config",
-    response_model=SimulationConfig,
-    summary="Update simulation configuration",
-)
-async def update_simulation_config(config_update: SimulationConfigUpdate):
-    """Update simulation configuration."""
-    current = _simulation_state["config"]
-    update_data = config_update.model_dump(exclude_unset=True)
-
-    for field, value in update_data.items():
-        setattr(current, field, value)
-
-    _simulation_state["config"] = current
-    logger.info("simulation_config_updated", config=current.model_dump())
-    return current
-
-
-@router.get(
-    "/status",
-    response_model=SimulationStatus,
-    summary="Get simulation status",
-)
-async def get_simulation_status():
-    """Get current simulation status."""
-    return SimulationStatus(
-        running=_simulation_state["running"],
-        vehicle_count=len(_simulation_state["vehicles"]),
-        last_update=_simulation_state["last_update"],
-        config=_simulation_state["config"],
+def v2v_pair_route(route: list[dict[str, float]]) -> list[dict[str, float]]:
+    """Keep a pair near one road location while they move between two waypoints."""
+    first, second = route[:2]
+    length = distance_m(
+        {"coordinates": [first["lng"], first["lat"]]},
+        {"coordinates": [second["lng"], second["lat"]]},
     )
+    half_span = min(0.5, 200 / max(1, length))
+    return [
+        {axis: first[axis] + (second[axis] - first[axis]) * fraction for axis in ("lat", "lng")}
+        for fraction in (0.5 - half_span, 0.5, 0.5 + half_span)
+    ]
 
 
-@router.post(
-    "/start",
-    response_model=SimulationStatus,
-    summary="Start simulation",
-)
+@dataclass
+class Simulation:
+    user_id: UUID
+    config: SimulationConfig = field(default_factory=SimulationConfig)
+    vehicles: list[SimulatedVehicleData] = field(default_factory=list)
+    last_update: datetime | None = None
+    lock: Lock = field(default_factory=Lock)
+
+    @property
+    def prefix(self) -> str:
+        return f"SIM-{self.user_id.hex}-"
+
+    def status(self) -> SimulationStatus:
+        return SimulationStatus(
+            running=bool(self.vehicles),
+            vehicle_count=len(self.vehicles),
+            last_update=self.last_update,
+            config=self.config,
+        )
+
+
+_simulations: dict[UUID, Simulation] = {}
+
+
+async def get_simulation(user: User = Depends(get_current_active_user)) -> Simulation:
+    if settings.ENVIRONMENT != "development" or not settings.SIMULATION_ENABLED:
+        raise HTTPException(404, "Simulation is disabled")
+    if user.id not in _simulations:
+        _simulations[user.id] = Simulation(
+            user_id=user.id,
+            config=SimulationConfig(
+                vehicle_count=settings.SIMULATION_VEHICLE_COUNT,
+                update_interval_ms=settings.SIMULATION_UPDATE_INTERVAL_MS,
+            ),
+        )
+    return _simulations[user.id]
+
+
+@router.get("/config", response_model=SimulationConfig)
+async def get_simulation_config(sim: Simulation = Depends(get_simulation)):
+    return sim.config
+
+
+@router.patch("/config", response_model=SimulationConfig)
+async def update_simulation_config(
+    update: SimulationConfigUpdate, sim: Simulation = Depends(get_simulation)
+):
+    async with sim.lock:
+        sim.config = SimulationConfig.model_validate(
+            sim.config.model_dump() | update.model_dump(exclude_none=True)
+        )
+        return sim.config
+
+
+@router.get("/status", response_model=SimulationStatus)
+async def get_simulation_status(sim: Simulation = Depends(get_simulation)):
+    return sim.status()
+
+
+@router.post("/start", response_model=SimulationStatus)
 async def start_simulation(
     request: SimulationStartRequest = SimulationStartRequest(),
     db: AsyncSession = Depends(get_db),
+    sim: Simulation = Depends(get_simulation),
 ):
-    """Start the vehicle simulation."""
-    if _simulation_state["running"]:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Simulation is already running",
-        )
+    async with sim.lock:
+        if sim.vehicles and not request.reset:
+            raise HTTPException(409, "Simulation is already running")
 
-    config = _simulation_state["config"]
-
-    # Get or create vehicles
-    vehicles = []
-    for i in range(config.vehicle_count):
-        vehicle_id = f"RG-{i+1:03d}"
-
-        # Check if vehicle exists
-        result = await db.execute(
-            select(VehicleModel).where(VehicleModel.vehicle_id == vehicle_id)
-        )
-        vehicle = result.scalar_one_or_none()
-
-        if not vehicle:
-            vehicle = VehicleModel(
-                vehicle_id=vehicle_id,
-                vehicle_type=choice(["car", "truck", "motorcycle", "bus"]),
-                status="active",
-                capabilities={
-                    "has_v2v": True,
-                    "has_gps": True,
-                    "has_camera": choice([True, False]),
-                    "has_imu": True,
-                    "max_speed_kph": uniform(80, 180),
-                },
+        roads = (await db.scalars(
+            select(RoadSegment)
+            .where(RoadSegment.name.in_(DEMO_ROADS))
+            .order_by(RoadSegment.name, RoadSegment.id)
+        )).all()
+        existing = {vehicle.vehicle_id: vehicle for vehicle in await db.scalars(
+            select(Vehicle).where(
+                Vehicle.owner_id == sim.user_id, Vehicle.vehicle_id.startswith(sim.prefix)
             )
-            db.add(vehicle)
-            await db.commit()
-            await db.refresh(vehicle)
+        )}
+        floor, ceiling = sim.config.speed_range_kph
+        vehicles = []
+        paired = request.scenario == "v2v_pair"
+        count = 2 if paired else request.vehicle_count or sim.config.vehicle_count
+        for index in range(count):
+            vehicle_id = f"{sim.prefix}{index + 1:03}"
+            vehicle = existing.get(vehicle_id)
+            if vehicle is None:
+                vehicle = Vehicle(owner_id=sim.user_id, vehicle_id=vehicle_id)
+                db.add(vehicle)
+            road = roads[(0 if paired else index) % len(roads)] if roads else None
+            route = (
+                [{"lat": lat, "lng": lng} for lng, lat in road.geometry["coordinates"]]
+                if road else FALLBACK_ROUTE
+            )
+            await db.flush()
+            vehicles.append(SimulatedVehicleData(
+                vehicle_id=vehicle.id,
+                road_segment_id=road.id if road else None,
+                route=v2v_pair_route(route) if paired else route,
+                current_index=0 if paired else index % (len(route) - 1),
+                target_speed_kph=floor + (ceiling - floor) * (0.5 + (0 if paired else index % 3) * 0.2),
+                behavior="normal",
+                heading=0,
+                following_gap_m=50 if paired and index == 1 else 0,
+            ))
 
-        # Assign a route
-        route = choice(_SIMULATED_ROUTES)
-        vehicles.append(SimulatedVehicleData(
-            vehicle_id=vehicle.id,
-            vehicle_ref=vehicle,
-            route=route,
-            current_index=0,
-            target_speed_kph=uniform(config.speed_range_kph[0], config.speed_range_kph[1]),
-            behavior=choice(["normal", "aggressive", "cautious"]),
-            heading=uniform(0, 360),
-        ))
-
-    _simulation_state["vehicles"] = vehicles
-    _simulation_state["running"] = True
-    _simulation_state["last_update"] = datetime.now(timezone.utc)
-
-    logger.info("simulation_started", vehicle_count=len(vehicles))
-
-    return SimulationStatus(
-        running=True,
-        vehicle_count=len(vehicles),
-        last_update=_simulation_state["last_update"],
-        config=config,
-    )
-
-
-@router.post(
-    "/stop",
-    response_model=SimulationStatus,
-    summary="Stop simulation",
-)
-async def stop_simulation():
-    """Stop the vehicle simulation."""
-    _simulation_state["running"] = False
-    _simulation_state["vehicles"] = []
-    _simulation_state["last_update"] = datetime.now(timezone.utc)
-
-    logger.info("simulation_stopped")
-
-    return SimulationStatus(
-        running=False,
-        vehicle_count=0,
-        last_update=_simulation_state["last_update"],
-        config=_simulation_state["config"],
-    )
+        sim.last_update, sim.vehicles = await advance_simulation(db, vehicles)
+        return sim.status()
 
 
-@router.post(
-    "/reset",
-    response_model=SimulationStatus,
-    summary="Reset simulation",
-)
-async def reset_simulation(
-    db: AsyncSession = Depends(get_db),
-):
-    """Reset the simulation (stop and clear data)."""
-    _simulation_state["running"] = False
-    _simulation_state["vehicles"] = []
-    _simulation_state["last_update"] = datetime.now(timezone.utc)
-
-    logger.info("simulation_reset")
-
-    return SimulationStatus(
-        running=False,
-        vehicle_count=0,
-        last_update=_simulation_state["last_update"],
-        config=_simulation_state["config"],
-    )
+@router.post("/stop", response_model=SimulationStatus)
+@router.post("/reset", response_model=SimulationStatus)
+async def stop_simulation(sim: Simulation = Depends(get_simulation)):
+    async with sim.lock:
+        sim.vehicles = []
+        return sim.status()
 
 
-@router.post(
-    "/tick",
-    summary="Manually trigger a simulation tick (generate telemetry + speed recommendations)",
-)
-async def simulation_tick(
-    db: AsyncSession = Depends(get_db),
-):
-    """Generate one tick of simulated telemetry data for all vehicles and calculate speed recommendations."""
-    if not _simulation_state["running"]:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Simulation is not running",
-        )
-
-    config = _simulation_state["config"]
-    telemetry_records = []
-
-    # Initialize speed engine
-    speed_engine = get_speed_engine()
-
-    for sim_vehicle in _simulation_state["vehicles"]:
-        # Move vehicle along route
-        route = sim_vehicle.route
-        current = sim_vehicle.current_index
-
-        # Calculate next position
-        next_index = (current + 1) % len(route)
-        current_pos = route[current]
-        next_pos = route[next_index]
-
-        # Interpolate position
-        progress = random()
-        lat = current_pos["lat"] + (next_pos["lat"] - current_pos["lat"]) * progress
-        lng = current_pos["lng"] + (next_pos["lng"] - current_pos["lng"]) * progress
-
-        # Update vehicle state
-        sim_vehicle.current_index = next_index
-
-        # Calculate heading
-        dlat = next_pos["lat"] - current_pos["lat"]
-        dlng = next_pos["lng"] - current_pos["lng"]
-        heading = (90 - (180 / 3.14159) * (dlat / (dlng + 0.000001))) % 360
-        sim_vehicle.heading = heading
-
-        # Vary speed based on behavior
-        base_speed = sim_vehicle.target_speed_kph
-        if sim_vehicle.behavior == "aggressive":
-            speed = base_speed * uniform(1.0, 1.3)
-        elif sim_vehicle.behavior == "cautious":
-            speed = base_speed * uniform(0.7, 1.0)
-        else:
-            speed = base_speed * uniform(0.9, 1.1)
-
-        speed = max(config.speed_range_kph[0], min(config.speed_range_kph[1], speed))
-
-        # Create telemetry record
-        telemetry = TelemetryModel(
-            vehicle_id=sim_vehicle.vehicle_id,
-            timestamp=datetime.now(timezone.utc),
-            location={
-                "type": "Point",
-                "coordinates": [lng, lat],
-            },
-            speed_kph=speed,
+async def advance_simulation(
+    db: AsyncSession, vehicles: list[SimulatedVehicleData]
+) -> tuple[datetime, list[SimulatedVehicleData]]:
+    vehicle_ids = await lock_risk_vehicles(db, [vehicle.vehicle_id for vehicle in vehicles])
+    timestamp = datetime.now(timezone.utc)
+    advanced = []
+    for vehicle in vehicles:
+        current = vehicle.route[vehicle.current_index]
+        next_index = (vehicle.current_index + 1) % len(vehicle.route)
+        target = vehicle.route[next_index]
+        fraction = 0.5
+        if vehicle.following_gap_m:
+            segment_distance = distance_m(
+                {"coordinates": [current["lng"], current["lat"]]},
+                {"coordinates": [target["lng"], target["lat"]]},
+            )
+            fraction -= min(0.25, vehicle.following_gap_m / max(1, segment_distance))
+        location = {
+            "type": "Point",
+            "coordinates": [
+                current["lng"] + (target["lng"] - current["lng"]) * fraction,
+                current["lat"] + (target["lat"] - current["lat"]) * fraction,
+            ],
+        }
+        mean_lat = radians(location["coordinates"][1])
+        heading = degrees(atan2(
+            (target["lng"] - current["lng"]) * cos(mean_lat),
+            target["lat"] - current["lat"],
+        )) % 360
+        db.add(VehicleTelemetry(
+            vehicle_id=vehicle.vehicle_id,
+            timestamp=timestamp,
+            location=location,
+            speed_kph=vehicle.target_speed_kph,
             heading=heading,
-            acceleration={
-                "x": uniform(-2, 2),
-                "y": uniform(-2, 2),
-                "z": uniform(-0.5, 0.5),
-            },
-            engine_rpm=randint(1000, 5000),
-            fuel_level=uniform(20, 100),
-            brake_applied=speed < 10,
-            turn_signal=choice(["left", "right", "none", "hazard"]),
             source="simulated",
             is_simulated=True,
-        )
-        telemetry_records.append(telemetry)
-
-        # Update vehicle last known location
-        vehicle = await db.get(VehicleModel, sim_vehicle.vehicle_id)
-        if vehicle:
-            vehicle.last_known_location = {"type": "Point", "coordinates": [lng, lat]}
-            vehicle.last_seen_at = datetime.now(timezone.utc)
-            vehicle.status = "active"
-
-        # Calculate speed recommendation using the engine (async with real weather/road data)
-        # Find the nearest road segment (simplified - use first segment for now)
-        segment_result = await db.execute(
-            select(RoadSegmentModel).limit(1)
-        )
-        road_segment = segment_result.scalar_one_or_none()
-
-        if road_segment:
-            # Build context for speed engine
-            context = SpeedContext(
-                vehicle_id=sim_vehicle.vehicle_id,
-                location={"type": "Point", "coordinates": [lng, lat]},
-                current_speed_kph=speed,
-                road_segment=road_segment,
+        ))
+        db_vehicle = await db.get(Vehicle, vehicle.vehicle_id)
+        if db_vehicle is None:
+            raise HTTPException(409, "Simulation vehicle was removed. Restart the simulation.")
+        db_vehicle.last_known_location = location
+        db_vehicle.last_seen_at = timestamp
+        road = await db.get(RoadSegment, vehicle.road_segment_id) if vehicle.road_segment_id else None
+        await calculate_and_store_recommendation(
+            db,
+            SpeedContext(
+                vehicle_id=vehicle.vehicle_id,
+                location=location,
+                current_speed_kph=vehicle.target_speed_kph,
+                road_segment=road,
                 db_session=db,
                 traffic_density="free_flow",
-            )
-
-            # Get speed recommendation (async - fetches real weather/road conditions)
-            recommendation = await speed_engine.calculate_recommendation_async(context)
-            logger.debug(
-                "simulation_speed_recommendation",
-                vehicle_id=str(sim_vehicle.vehicle_id),
-                current=speed,
-                recommended=recommendation.recommended_speed_kph,
-                risk=recommendation.risk_level,
-            )
-
-    db.add_all(telemetry_records)
+            ),
+            source="simulated",
+            timestamp=timestamp,
+        )
+        # Loop from the route's last point back to its start between laps.
+        advanced.append(vehicle.model_copy(update={
+            "current_index": next_index % (len(vehicle.route) - 1),
+            "heading": heading,
+        }))
+    await db.flush()
+    await record_risk_assessments(db, vehicle_ids)
+    await record_simulated_heartbeats(db, vehicle_ids, timestamp)
     await db.commit()
-
-    _simulation_state["last_update"] = datetime.now(timezone.utc)
-
-    logger.info("simulation_tick_completed", records=len(telemetry_records))
-
-    return {
-        "status": "success",
-        "records_generated": len(telemetry_records),
-        "timestamp": _simulation_state["last_update"].isoformat(),
-    }
+    return timestamp, advanced
 
 
-@router.get(
-    "/vehicles",
-    response_model=List[SimulatedVehicleData],
-    summary="Get simulated vehicle data",
-)
-async def get_simulated_vehicles():
-    """Get current simulated vehicle data."""
-    return _simulation_state["vehicles"]
+@router.post("/tick")
+async def simulation_tick(
+    paced: bool = False,
+    db: AsyncSession = Depends(get_db),
+    sim: Simulation = Depends(get_simulation),
+):
+    async with sim.lock:
+        interval = timedelta(milliseconds=sim.config.update_interval_ms)
+        if paced and (
+            not sim.vehicles
+            or (sim.last_update and datetime.now(timezone.utc) - sim.last_update < interval)
+        ):
+            return {"status": "success", "records_generated": 0, "timestamp": sim.last_update}
+        if not sim.vehicles:
+            raise HTTPException(409, "Simulation is not running")
+        sim.last_update, sim.vehicles = await advance_simulation(db, sim.vehicles)
+        return {
+            "status": "success",
+            "records_generated": len(sim.vehicles),
+            "timestamp": sim.last_update,
+        }
+
+
+@router.get("/vehicles", response_model=list[SimulatedVehicleData])
+async def get_simulated_vehicles(sim: Simulation = Depends(get_simulation)):
+    return sim.vehicles
+
+
+@router.get("/snapshot", response_model=list[SimulationMapVehicle])
+async def get_simulation_snapshot(
+    db: AsyncSession = Depends(get_db), sim: Simulation = Depends(get_simulation)
+):
+    """Read each owned demo vehicle's latest telemetry and its matching advisory."""
+    return await read_simulation_snapshot(db, sim)
+
+
+async def read_simulation_snapshot(
+    db: AsyncSession, sim: Simulation, vehicle_id: UUID | None = None,
+) -> list[SimulationMapVehicle]:
+    vehicle_ids = await simulation_vehicle_ids(db, sim, vehicle_id)
+    return await read_saved_simulation_snapshot(db, vehicle_ids)
+
+
+async def simulation_vehicle_ids(
+    db: AsyncSession, sim: Simulation, vehicle_id: UUID | None = None,
+) -> list[UUID]:
+    query = select(Vehicle.id).where(Vehicle.owner_id == sim.user_id, Vehicle.vehicle_id.startswith(sim.prefix))
+    if vehicle_id is not None:
+        query = query.where(Vehicle.id == vehicle_id)
+    elif sim.vehicles:
+        query = query.where(Vehicle.id.in_([vehicle.vehicle_id for vehicle in sim.vehicles]))
+    return list(await db.scalars(query))

@@ -15,7 +15,8 @@ Implements rule-based logic considering:
 import math
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional, List, Dict, Any
 from enum import Enum
 
@@ -341,7 +342,7 @@ class SpeedRecommendationEngine:
         )
 
         # Valid for 5 minutes
-        valid_until = datetime.utcnow() + timedelta(minutes=5)
+        valid_until = datetime.now(timezone.utc) + timedelta(minutes=5)
 
         response = SpeedRecommendationResponse(
             vehicle_id=context.vehicle_id,
@@ -372,14 +373,14 @@ class SpeedRecommendationEngine:
             return []
 
         try:
-            from app.models.road import HazardEvent as HazardModel
+            from app.models.hazard import HazardEvent as HazardModel
             from sqlalchemy import select
             from datetime import datetime, timezone
 
             result = await context.db_session.execute(
                 select(HazardModel).where(
                     HazardModel.road_segment_id == context.road_segment.id,
-                    HazardModel.status == "active",
+                    HazardModel.status.in_(["active", "acknowledged"]),
                     HazardModel.expires_at > datetime.now(timezone.utc),
                 ).limit(20)
             )
@@ -621,6 +622,28 @@ class SpeedRecommendationEngine:
 
 # Singleton instance
 _speed_engine_instance: Optional[SpeedRecommendationEngine] = None
+
+
+async def calculate_and_store_recommendation(
+    db: AsyncSession, context: SpeedContext, *, source: str, timestamp: Optional[datetime] = None
+) -> SpeedRecommendationResponse:
+    from app.models.road import SpeedRecommendationModel
+
+    recommendation = await get_speed_engine().calculate_recommendation_async(context)
+    db.add(SpeedRecommendationModel(
+        vehicle_id=context.vehicle_id,
+        road_segment_id=context.road_segment.id if context.road_segment else None,
+        location=context.location,
+        current_speed_kph=context.current_speed_kph,
+        recommended_speed_kph=recommendation.recommended_speed_kph,
+        posted_speed_limit_kph=recommendation.posted_speed_limit_kph,
+        risk_level=recommendation.risk_level,
+        factors=[factor.model_dump(mode="json") for factor in recommendation.factors],
+        valid_until=recommendation.valid_until,
+        source=source,
+        created_at=timestamp or datetime.now(timezone.utc),
+    ))
+    return recommendation
 
 
 def get_speed_engine() -> SpeedRecommendationEngine:
