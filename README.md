@@ -59,7 +59,7 @@ This document contains:
 ### Prerequisites
 
 - **Docker** + **Docker Compose** (recommended)
-- OR: Node.js 20+, Python 3.11+, PostgreSQL 16, Redis 7
+- OR: Node.js 20+, Python 3.11, PostgreSQL 16, Redis 7
 
 ### Option 1: Docker Compose (Easiest)
 
@@ -70,11 +70,14 @@ cd roadguard-360
 # Copy environment template
 cp .env.example .env
 
-# Start all services
-docker-compose up -d
+# Start all services. The backend applies Alembic migrations before starting.
+docker compose up --build -d
 
 # View logs
-docker-compose logs -f backend frontend
+docker compose logs -f backend frontend
+
+# Optional development fixtures, including road geometry and posted speed limits
+docker compose exec backend python -m database.seed.seed
 ```
 
 **Access Points:**
@@ -100,8 +103,8 @@ pip install -r requirements.txt
 # Copy environment
 cp ../.env.example .env
 
-# Run migrations (when available)
-alembic upgrade head
+# With PostgreSQL running, migrate the database from backend/
+python -m alembic upgrade head
 
 # Start server
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
@@ -112,7 +115,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 cd frontend
 
 # Install dependencies
-npm install
+npm ci
 
 # Copy environment
 cp ../.env.example .env.local
@@ -120,6 +123,58 @@ cp ../.env.example .env.local
 # Start dev server
 npm run dev
 ```
+
+### Run the driver simulation
+
+1. Open [Live Map](http://localhost:3000/dashboard/map).
+2. Create a driver account or sign in with an existing account.
+3. Select **Start simulation**. Keep the map open to advance the simulation automatically.
+4. Select a vehicle marker or a vehicle in the list to see its current speed and saved advisory. Select **Stop simulation** to pause movement. The last recorded positions and advisories are available after reloading the map.
+
+The simulator is available in development with `SIMULATION_ENABLED=true`. Seed the database to use the supplied road segments and posted speed limits. When the seed data is absent, the simulator uses its built-in demonstration route and the speed engine’s default limit. The playback state is local to one API process. Telemetry and advisories are stored in PostgreSQL.
+
+Open [Speed Intelligence](http://localhost:3000/dashboard/speed) to start or stop the same simulation, select a vehicle, and compare its speed with the saved advisory. A live warning appears when speed exceeds the advisory. Violation history shows the latest 20 saved samples above the advisory for the selected vehicle and time range. Saved readings and history remain available after stopping the simulation.
+
+Open [Risk Assessment](http://localhost:3000/dashboard/risk) to see the live score and its contributing factors. Current speed contributes up to 45 points, reaching the cap at 40 km/h above the saved advisory. Violation samples from the past five minutes contribute 3 points each, up to 15. The highest severity of any open camera hazard within 500 m contributes 10, 20, 30, or 40 points for low through critical severity. Acknowledged hazards keep contributing until resolution or expiration.
+
+Apply the latest migration to enable **Assessment History** and **Driver Alert History**. FleetGuard saves a snapshot on new telemetry or a relevant change in risk inputs. A rising score can raise an alert for a new speeding episode, a worsening speed deviation that raises the risk level, or a stronger nearby camera hazard. Repeat alerts during a speeding episode have a 60-second cooldown. Receiving a relevant V2V hazard can also raise an alert. When several qualify at once, a received V2V warning takes priority, followed by a camera hazard and then speeding. The dashboard shows a relevant alert for up to 60 seconds and keeps the saved alert in history after it expires. New alerts require telemetry from the last 60 seconds.
+
+### Share a hazard between simulated vehicles
+
+1. Apply the latest migration. Sign in on [V2V Communication](http://localhost:3000/dashboard/v2v) and select **Start two-vehicle simulation**. If another simulation is running, stop it first.
+2. Use an existing open hazard within 500 m of the sender, or analyze a camera clip in **Hazard Detection** using the position shown on the V2V dashboard.
+3. Select **SIM-001**, choose the saved hazard, and select **Share hazard**. Switch to **SIM-002** to see the received alert in the **Live Inbox** and **Message History**.
+
+Each share reaches vehicles within 500 m in the same simulation run whose telemetry is no more than 30 seconds old. A sender delivers a given hazard to each recipient once. The live alert lasts up to 60 seconds and clears earlier if the hazard is resolved or expires. Message history remains available after the simulation is stopped. Delivery runs through the local server.
+
+Open **Risk Assessment** and select the receiving vehicle to see its **Received V2V hazards** factor and driver alert. The strongest active V2V warning within 1 km adds up to 15 points to that vehicle's score, capped at 100 overall. Its contribution is halved when the same hazard already contributes to camera risk. Multiple messages about the same hazard count once. Resolution, expiry, or leaving the relevance range removes its contribution on reassessment. The saved alert remains in history.
+
+### Pair a simulated device
+
+1. Apply the latest migration and open **Device Registry** on [V2V Communication](http://localhost:3000/dashboard/v2v). Enter a unique device ID and select **Register simulated device**.
+2. Start the two-vehicle simulation if needed. Select a vehicle on the device row and choose **Save pairing**.
+3. The paired device sends a heartbeat on each simulation tick. Its status goes offline 15 seconds after the last heartbeat, and the registry retains the pairing and last heartbeat timestamp. Restart the simulation to bring the device online again or select **Unpaired** to remove its pairing.
+
+An authenticated owner can also send a test heartbeat to a paired simulated device with `POST /api/v1/devices/{device_id}/heartbeat`, using the UUID returned by registration.
+
+### Run the ESP32 gateway bridge
+
+The [gateway setup and protocol guide](hardware-bridge/README.md) covers radio enrollment, the serial host bridge, and the simulated two-radio test. The gateway stores device telemetry and heartbeats and forwards saved hazards to nearby radios. Its outbox retries pending alerts and confirms receipt only after the intended radio acknowledges them.
+
+To run the integration test, point `DATABASE_URL` at a disposable PostgreSQL database, apply the migrations, and run `python -m pytest tests` from `backend/` with `RUN_DATABASE_TESTS=1`.
+
+To run the full two-vehicle simulation check, also set `CAMERA_SAMPLE_VIDEO` to a local copy of the OpenCV sample clip and `YOLO_MODEL_PATH` to the model weights. From `backend/`, run `python -m pytest tests/test_camera_hazards.py -k two_vehicle_simulation -q`. The test follows saved telemetry and advisories through real video inference, hazard acknowledgment and resolution, V2V receipt, and saved driver alerts in one driver session.
+
+### Analyze a camera clip
+
+1. Install the AI engine with `python -m pip install -e ./ai-engine` from the repository root. Set `YOLO_MODEL_PATH` on the backend to the absolute path to trusted local YOLO weights, such as [Ultralytics YOLOv8n](https://github.com/ultralytics/assets/releases/tag/v8.2.0).
+2. Apply the latest database migration. Sign in on Live Map and start the simulation once if your account has no vehicles.
+3. Open [Hazard Detection](http://localhost:3000/dashboard/hazards), select a vehicle, enter the clip's map coordinates, and upload a video such as [OpenCV's vtest.avi](https://github.com/opencv/opencv/blob/4.x/samples/data/vtest.avi).
+4. Review the saved frames and linked hazards. The reporting driver or road authority can acknowledge or resolve a hazard in Hazard Detection or Live Map. Acknowledged hazards stay on the map until resolved or expired.
+
+The clip analyzer samples up to 20 frames and saves frames with detections. A location supplied for a clip is a map reference for the whole sample. The analyzer creates at most one open hazard per qualifying category in that upload. The API for separate detection submissions can also use vehicle telemetry recorded within 30 seconds before the frame. Detections without coordinates are saved without a map hazard.
+
+To include the real-video integration test, also set `CAMERA_SAMPLE_VIDEO` to the local video path and `YOLO_MODEL_PATH` to the local model weights.
 
 ---
 
