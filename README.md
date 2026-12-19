@@ -1,4 +1,4 @@
-# ROADGUARD 360
+# Fleet Guard
 
 **AI-Powered Intelligent Road Safety and Predictive Hazard Management Platform**
 
@@ -13,7 +13,7 @@
 
 ## 🎯 Project Vision
 
-ROADGUARD 360 is a hybrid hardware-software road safety ecosystem designed to reduce accidents on rural roads and high-speed highways through:
+Fleet Guard is a hybrid hardware-software road safety ecosystem designed to reduce accidents on rural roads and high-speed highways through:
 
 - **Predictive Speed Intelligence** - Context-aware safe speed recommendations
 - **AI Hazard Detection** - Real-time computer vision for road hazards
@@ -39,7 +39,7 @@ This document contains:
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│                      ROADGUARD 360 PLATFORM                     │
+│                      Fleet Guard PLATFORM                     │
 ├─────────────────────────────────────────────────────────────────┤
 │  Frontend (Next.js 14)     │  Backend (FastAPI)                │
 │  ├── Driver Dashboard      │  ├── Core Services                │
@@ -57,6 +57,8 @@ This document contains:
 ## Run FleetGuard locally
 
 Use Docker Compose for the quickest setup. The development simulation works without model weights or ESP32 hardware. Set up camera analysis separately if you want to test the video-to-hazard flow.
+
+Open the dashboard while signed out to explore eight fictional trucks and demo metrics that update every five seconds. The [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md) tracks the rest of the demo, messaging, camera, and profile work.
 
 ### Option A · Docker Compose
 
@@ -411,4 +413,4 @@ MIT License - see [LICENSE](LICENSE) for details.
 
 ---
 
-**ROADGUARD 360** - Making roads safer through intelligence 🛣️🛡️
+**Fleet Guard** - Making roads safer through intelligence 🛣️🛡️

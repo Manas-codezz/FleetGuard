@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { dashboardWindow, readDashboardRisk, readDashboardSpeed, readMessageTrend, readRiskTrend, readSpeedTrend, type DashboardRange, type DailyPoint } from "@/lib/dashboardData";
 import { corridors, readRegisteredTrucks } from "@/lib/fleetRegistry";
+import { demoDashboard, demoTrucks } from "@/lib/demoFleet";
 import { cn } from "@/lib/utils";
 import { apiClient } from "@/services/api";
 
@@ -51,7 +52,17 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
   const [days, setDays] = useState<DashboardRange>(7);
   const [refreshedAt, setRefreshedAt] = useState(Date.now);
   const [signIn, setSignIn] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [demoTick, setDemoTick] = useState(0);
+  useEffect(() => {
+    if (signedIn || paused) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setDemoTick((tick) => tick + 1);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [signedIn, paused]);
   const range = useMemo(() => dashboardWindow(days, refreshedAt), [days, refreshedAt]);
+  const demo = signedIn ? null : demoDashboard(range.days, demoTick);
   const fleet = useDashboardResource(signedIn ? readRegisteredTrucks : null, refreshedAt);
   const hazards = useDashboardResource(signedIn ? readOpenHazardCount : null, refreshedAt);
   const trucks = fleet.value;
@@ -71,17 +82,21 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
   const resources = [fleet, hazards, speed, risk, speedTrend, riskTrend, messageTrend];
   const error = resources.some(({ kind }) => kind === "error");
   const pending = resources.some(({ kind }) => kind === "loading");
-  const onRoute = trucks?.filter(({ status }) => status === "on_route").length;
-  const messages = messageTrend.value?.reduce((total, { value }) => total + (value ?? 0), 0);
+  const visibleTrucks = demo ? demoTrucks : trucks;
+  const onRoute = visibleTrucks?.filter(({ status }) => status === "on_route").length;
+  const messages = demo?.messageCount ?? messageTrend.value?.reduce((total, { value }) => total + (value ?? 0), 0);
   const rate = new Intl.NumberFormat(language === "hi" ? "hi-IN" : "en-IN", { maximumFractionDigits: 1 });
   const count = new Intl.NumberFormat(language === "hi" ? "hi-IN" : "en-IN", { maximumFractionDigits: 0 });
   const day = new Intl.DateTimeFormat(language === "hi" ? "hi-IN" : "en-IN", { month: "short", day: "numeric", timeZone: "Asia/Kolkata" });
   const display = (value: number | null | undefined) => value == null ? "—" : count.format(value);
+  const metric = (value: number | null | undefined) => demo
+    ? <span key={value} className="inline-block motion-safe:animate-fade-in">{display(value)}</span>
+    : display(value);
   const refreshLabel = error ? tr("Retry dashboard data", "डैशबोर्ड डेटा फिर लोड करें") : tr("Refresh dashboard", "डैशबोर्ड रीफ़्रेश करें");
   const refresh = () => setRefreshedAt(Date.now());
-  const riskRows = risk.value?.corridors ?? corridors.map(({ code, name }) => ({ id: code, name, score: null }));
+  const riskRows = demo?.corridorRisk ?? risk.value?.corridors ?? corridors.map(({ code, name }) => ({ id: code, name, score: null }));
   const chartStatus = (trend: Result<DailyPoint[]>, empty: string) => {
-    if (!signedIn) return tr("Sign in to view recorded activity.", "रिकॉर्ड की गई गतिविधि देखने के लिए साइन इन करें।");
+    if (demo) return "";
     if (trend.kind === "error" || fleet.kind === "error") return tr("Could not load chart data.", "चार्ट डेटा लोड नहीं हो सका।");
     if (trend.kind !== "ready") return tr("Loading chart…", "चार्ट लोड हो रहा है…");
     return empty;
@@ -94,16 +109,25 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
         "बेड़े की गतिविधि, सड़क जोखिम और वाहन संदेश देखें।",
       ]} />
 
-      {!signedIn && (
+      {demo && (
         <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-text-secondary">{tr("Sign in to view fleet activity.", "बेड़े की गतिविधि देखने के लिए साइन इन करें।")}</p>
-          <Button type="button" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="warning">{tr("Demo data", "डेमो डेटा")}</Badge>
+            <p className="text-sm text-text-secondary">{tr("Eight fictional trucks with simulated activity.", "आठ काल्पनिक ट्रकों की सिमुलेटेड गतिविधि।")}</p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="ghost" onClick={() => setPaused((value) => !value)}>
+              {paused ? tr("Resume demo", "डेमो फिर चलाएँ") : tr("Pause demo", "डेमो रोकें")}
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
+          </div>
         </Card>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-text-secondary">
-          {tr("Fleet snapshot and saved activity · may include simulation data", "बेड़े की स्थिति और सहेजी गई गतिविधि · सिमुलेशन डेटा शामिल हो सकता है")}
+          {demo ? (paused ? tr("Demo paused", "डेमो रुका हुआ है") : tr("Demo snapshot · refreshes every 5 seconds", "डेमो स्थिति · हर 5 सेकंड में अपडेट"))
+            : tr("Fleet snapshot and saved activity · may include simulation data", "बेड़े की स्थिति और सहेजी गई गतिविधि · सिमुलेशन डेटा शामिल हो सकता है")}
         </p>
         <div className="flex max-w-full items-center gap-2">
           {signedIn && (
@@ -122,24 +146,24 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
       {pending && !error && <p role="status" className="sr-only">{tr("Loading dashboard data…", "डैशबोर्ड डेटा लोड हो रहा है…")}</p>}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-busy={pending}>
-        <WorkspaceStat title={tr("Total trucks", "कुल ट्रक")} value={display(trucks?.length)}
+        <WorkspaceStat title={tr("Total trucks", "कुल ट्रक")} value={display(visibleTrucks?.length)}
           note={onRoute === undefined ? tr("Registered vehicles", "पंजीकृत वाहन") : tr(count.format(onRoute) + " on route", count.format(onRoute) + " मार्ग पर")} icon={Truck} />
-        <WorkspaceStat title={tr("Avg. speed", "औसत गति")} value={<>{display(speed.value)} <small className="text-sm text-text-secondary">km/h</small></>}
+        <WorkspaceStat title={tr("Avg. speed", "औसत गति")} value={<>{metric(demo?.speed ?? speed.value)} <small className="text-sm text-text-secondary">km/h</small></>}
           note={tr("Latest readings · trucks on route", "मार्ग पर ट्रकों की नवीनतम रीडिंग")} icon={Gauge} />
-        <WorkspaceStat title={tr("Active hazards", "सक्रिय खतरे")} value={display(hazards.value)}
+        <WorkspaceStat title={tr("Active hazards", "सक्रिय खतरे")} value={metric(demo?.hazards ?? hazards.value)}
           note={tr("Open road reports", "खुली सड़क रिपोर्टें")} icon={TriangleAlert} />
-        <WorkspaceStat title={tr("Avg. risk score", "औसत जोखिम स्कोर")} value={<>{display(risk.value?.score)}<small className="text-sm text-text-secondary"> / 100</small></>}
+        <WorkspaceStat title={tr("Avg. risk score", "औसत जोखिम स्कोर")} value={<>{metric(demo?.risk ?? risk.value?.score)}<small className="text-sm text-text-secondary"> / 100</small></>}
           note={tr("Latest saved truck assessments", "ट्रकों के नवीनतम सहेजे गए आकलन")} icon={ShieldAlert} />
-        <WorkspaceStat title={tr("V2V messages", "V2V संदेश")} value={display(messages)}
+        <WorkspaceStat title={tr("V2V messages", "V2V संदेश")} value={metric(messages)}
           note={tr("In selected period", "चुनी गई अवधि में")} icon={MessageSquare} />
       </div>
 
       <div className="grid gap-3 lg:grid-cols-3">
-        <DashboardTrend title={tr("Average speed", "औसत गति")} unit="km/h" values={speedTrend.value} color="#8b5cf6"
+        <DashboardTrend title={tr("Average speed", "औसत गति")} unit="km/h" values={demo?.speedTrend ?? speedTrend.value} color="#8b5cf6"
           date={day.format} number={rate.format} status={chartStatus(speedTrend, tr("No speed readings in this period.", "इस अवधि में गति रीडिंग उपलब्ध नहीं है।"))} />
-        <DashboardTrend title={tr("Risk score", "जोखिम स्कोर")} unit={tr("Score / 100", "स्कोर / 100")} values={riskTrend.value} color="#e8799a" limit={100}
+        <DashboardTrend title={tr("Risk score", "जोखिम स्कोर")} unit={tr("Score / 100", "स्कोर / 100")} values={demo?.riskTrend ?? riskTrend.value} color="#e8799a" limit={100}
           date={day.format} number={rate.format} status={chartStatus(riskTrend, tr("No risk assessments in this period.", "इस अवधि में जोखिम आकलन उपलब्ध नहीं है।"))} />
-        <DashboardTrend title={tr("V2V activity", "V2V गतिविधि")} unit={tr("Messages per day", "प्रतिदिन संदेश")} values={messages ? messageTrend.value : undefined} color="var(--dashboard-v2v)" wholeNumbers
+        <DashboardTrend title={tr("V2V activity", "V2V गतिविधि")} unit={tr("Messages per day", "प्रतिदिन संदेश")} values={demo?.messages ?? (messages ? messageTrend.value : undefined)} color="var(--dashboard-v2v)" wholeNumbers
           date={day.format} number={count.format} status={chartStatus(messageTrend, tr("No truck messages in this period.", "इस अवधि में ट्रक संदेश उपलब्ध नहीं हैं।"))} />
       </div>
 

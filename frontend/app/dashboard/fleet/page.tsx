@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { readRegisteredTrucks, registrationKey, registryTruck, truckStatusLabels, type RegistryTruck, type TruckStatus } from "@/lib/fleetRegistry";
+import { demoTrucks } from "@/lib/demoFleet";
 import { cn } from "@/lib/utils";
 import type { VehicleRecord } from "@/types";
 
@@ -52,8 +53,9 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
     return () => controller.abort();
   }, [signedIn, revision]);
 
-  const trucks = Array.isArray(fleet) ? fleet : [];
-  const loaded = Array.isArray(fleet);
+  const trucks = !signedIn ? demoTrucks : Array.isArray(fleet) ? fleet : [];
+  const loaded = !signedIn || Array.isArray(fleet);
+  const demoTruck = dialog && typeof dialog === "object" ? demoTrucks.find(({ id }) => id === dialog.id) : undefined;
   const text = query.trim().toLocaleLowerCase();
   const registration = registrationKey(query);
   const visible = trucks.filter((truck) => (
@@ -112,7 +114,10 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
       <Card padding="none">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4 sm:p-5">
           <div>
-            <h2 className="text-lg font-semibold">{tr("Registered trucks", "पंजीकृत ट्रक")}</h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg font-semibold">{tr("Registered trucks", "पंजीकृत ट्रक")}</h2>
+              {!signedIn && <Badge variant="warning">{tr("Demo data", "डेमो डेटा")}</Badge>}
+            </div>
             {loaded && <p className="text-sm text-text-secondary">{format.format(visible.length)} / {format.format(trucks.length)} {tr("vehicles", "वाहन")}</p>}
           </div>
           <div className="flex w-full flex-wrap gap-2 lg:w-auto">
@@ -132,7 +137,7 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
         {message && <p role="status" className="border-b border-border px-5 py-3 text-sm fleet-good">{message}</p>}
         {!signedIn && (
           <div className="space-y-3 p-5">
-            <p className="text-sm text-text-secondary">{tr("Sign in to view and register your trucks.", "अपने ट्रक देखने और पंजीकृत करने के लिए साइन इन करें।")}</p>
+            <p className="text-sm text-text-secondary">{tr("These registrations and drivers are fictional. Sign in to manage your own fleet.", "ये पंजीकरण और चालक काल्पनिक हैं। अपना बेड़ा प्रबंधित करने के लिए साइन इन करें।")}</p>
             <Button type="button" variant="secondary" onClick={() => setDialog("account")}>{tr("Sign in", "साइन इन करें")}</Button>
           </div>
         )}
@@ -190,7 +195,7 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
         <WorkspaceDialog title={tr("Sign in", "साइन इन करें")} closeLabel={tr("Close", "बंद करें")} onClose={() => setDialog(null)}><WorkspaceAccount /></WorkspaceDialog>
       )}
       {dialog === "add" && (
-        <AddTruckDialog trucks={trucks} onClose={() => setDialog(null)} onRegistered={updateTruck} onSaved={(record) => {
+        <AddTruckDialog trucks={Array.isArray(fleet) ? fleet : []} onClose={() => setDialog(null)} onRegistered={updateTruck} onSaved={(record) => {
           updateTruck(record);
           setFilter("all");
           setQuery("");
@@ -198,7 +203,27 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
           setMessage(tr("Truck added to the fleet.", "ट्रक बेड़े में जोड़ दिया गया।"));
         }} />
       )}
-      {dialog && typeof dialog === "object" && <TruckDetailsDialog truck={dialog} onClose={() => setDialog(null)} />}
+      {demoTruck && (
+        <WorkspaceDialog title={demoTruck.registration + " · " + tr("Demo truck", "डेमो ट्रक")}
+          closeLabel={tr("Close", "बंद करें")} onClose={() => setDialog(null)}>
+          <dl className="grid grid-cols-2 gap-x-3 gap-y-4 text-sm">
+            {[
+              [tr("Model", "मॉडल"), demoTruck.model],
+              [tr("Driver", "चालक"), demoTruck.driver],
+              [tr("Driver email", "चालक का ईमेल"), demoTruck.driverEmail],
+              [tr("Home depot", "मूल डिपो"), demoTruck.depot],
+              [tr("Permit", "परमिट"), demoTruck.permit],
+              [tr("Next service", "अगली सर्विस"), demoTruck.nextService],
+              [tr("Assigned corridor", "निर्धारित मार्ग"), demoTruck.corridor?.name],
+              [tr("Payload", "भार"), demoTruck.capacity + " t"],
+              [tr("Status", "स्थिति"), tr(...truckStatusLabels[demoTruck.status])],
+            ].map(([label, value]) => (
+              <div key={label} className="min-w-0"><dt className="text-text-secondary">{label}</dt><dd className="break-words">{value}</dd></div>
+            ))}
+          </dl>
+        </WorkspaceDialog>
+      )}
+      {!demoTruck && dialog && typeof dialog === "object" && <TruckDetailsDialog truck={dialog} onClose={() => setDialog(null)} />}
     </div>
   );
 }
