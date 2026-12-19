@@ -32,8 +32,8 @@ export function FinalCTA() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
           <Button size="xl" variant="primary" asChild>
-            <a href="/dashboard">
-              Launch Dashboard
+            <a href="/dashboard/fleet">
+              Launch Fleet Sentinel
               <ArrowRight className="w-5 h-5" />
             </a>
           </Button>

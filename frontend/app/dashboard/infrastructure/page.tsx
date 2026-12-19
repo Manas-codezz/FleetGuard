@@ -2,10 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
+import { Badge, type BadgeProps } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
+import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { cn } from "@/lib/utils";
 import {
@@ -33,8 +33,7 @@ import {
   X,
 } from "lucide-react";
 import { apiClient } from "@/services/api";
-import type { InfrastructureReport, PaginatedResponse, InfrastructureIssueType, InfrastructureIssueStatus, HazardSeverity } from "@/types";
-import { saveAs } from "file-saver";
+import { InfrastructureIssueStatus, type InfrastructureReport, type InfrastructureIssueType, type HazardSeverity } from "@/types";
 
 const issueTypeLabels: Record<InfrastructureIssueType, string> = {
   pothole: "Pothole",
@@ -58,14 +57,14 @@ const statusLabels: Record<InfrastructureIssueStatus, string> = {
   rejected: "Rejected",
 };
 
-const severityColors: Record<HazardSeverity, string> = {
+const severityColors: Record<HazardSeverity, BadgeProps["variant"]> = {
   low: "success",
   medium: "warning",
   high: "danger",
   critical: "danger",
 };
 
-const statusColors: Record<InfrastructureIssueStatus, string> = {
+const statusColors: Record<InfrastructureIssueStatus, BadgeProps["variant"]> = {
   reported: "primary",
   verified: "info",
   assigned: "warning",
@@ -104,7 +103,7 @@ export default function InfrastructureReports() {
       if (filters.status) params.status = filters.status;
       if (filters.severity) params.severity = filters.severity;
 
-      const response = await apiClient.getInfrastructureReports(params) as PaginatedResponse<InfrastructureReport>;
+      const response = await apiClient.getInfrastructureReports(params);
       setReports(response.data);
       setTotal(response.total);
       setTotalPages(response.total_pages);
@@ -174,14 +173,18 @@ export default function InfrastructureReports() {
       setLoading(true);
       const params: Record<string, unknown> = {
         page: 1,
-        page_size: 10000, // Get all reports for export
+        page_size: 100,
       };
       if (filters.type) params.type = filters.type;
       if (filters.status) params.status = filters.status;
       if (filters.severity) params.severity = filters.severity;
 
-      const response = await apiClient.getInfrastructureReports(params) as PaginatedResponse<InfrastructureReport>;
-      const allReports = response.data;
+      const response = await apiClient.getInfrastructureReports(params);
+      const allReports = [...response.data];
+      for (let nextPage = 2; nextPage <= response.total_pages; nextPage++) {
+        const next = await apiClient.getInfrastructureReports({ ...params, page: nextPage });
+        allReports.push(...next.data);
+      }
 
       // Convert to CSV
       const headers = ["Report ID", "Type", "Severity", "Status", "Latitude", "Longitude", "Description", "Reported Date", "Verified Date", "Resolved Date", "Resolution Notes"];
@@ -201,7 +204,12 @@ export default function InfrastructureReports() {
 
       const csvContent = [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      saveAs(blob, `infrastructure-reports-${new Date().toISOString().split("T")[0]}.csv`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `infrastructure-reports-${new Date().toISOString().split("T")[0]}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
       console.error("Failed to export reports:", error);
       alert("Failed to export reports. Please try again.");
@@ -250,7 +258,8 @@ export default function InfrastructureReports() {
             </CardHeader>
             <CardContent>
               <div className="text-display-lg font-bold text-text-primary">{stat.value}</div>
-            </CardContent          </Card>
+            </CardContent>
+          </Card>
         ))}
       </div>
 
@@ -262,39 +271,24 @@ export default function InfrastructureReports() {
               <Filter className="w-4 h-4 text-text-muted" />
               <span className="text-body-sm font-medium text-text-secondary">Filters:</span>
             </div>
-            <Select value={filters.type} onValueChange={(v) => handleFilterChange("type", v)}>
-              <SelectTrigger className="w-48">
-                <SelectValue placeholder="All Types" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">All Types</SelectItem>
+            <Select value={filters.type} aria-label="All Types" className="w-48" onChange={(event) => { const v = event.currentTarget.value; handleFilterChange("type", v); }}>
+                <option value="">All Types</option>
                 {(Object.keys(issueTypeLabels) as InfrastructureIssueType[]).map((type) => (
-                  <SelectItem key={type} value={type}>{issueTypeLabels[type]}</SelectItem>
+                  <option key={type} value={type}>{issueTypeLabels[type]}</option>
                 ))}
-              </SelectContent>
             </Select>
-            <Select value={filters.status} onValueChange={(v) => handleFilterChange("status", v)}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="All Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">All Status</SelectItem>
+            <Select value={filters.status} aria-label="All Status" className="w-40" onChange={(event) => { const v = event.currentTarget.value; handleFilterChange("status", v); }}>
+                <option value="">All Status</option>
                 {(Object.keys(statusLabels) as InfrastructureIssueStatus[]).map((status) => (
-                  <SelectItem key={status} value={status}>{statusLabels[status]}</SelectItem>
+                  <option key={status} value={status}>{statusLabels[status]}</option>
                 ))}
-              </SelectContent>
             </Select>
-            <Select value={filters.severity} onValueChange={(v) => handleFilterChange("severity", v)}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="All Severity" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">All Severity</SelectItem>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-              </SelectContent>
+            <Select value={filters.severity} aria-label="All Severity" className="w-40" onChange={(event) => { const v = event.currentTarget.value; handleFilterChange("severity", v); }}>
+                <option value="">All Severity</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
             </Select>
             <DatePicker
               value={filters.startDate}
@@ -395,7 +389,7 @@ export default function InfrastructureReports() {
                                 ))}
                                 <hr className="my-1 border-border" />
                                 <button
-                                  onClick={() => handleUpdateStatus(report.id, "rejected")}
+                                  onClick={() => handleUpdateStatus(report.id, InfrastructureIssueStatus.REJECTED)}
                                   className="w-full px-4 py-2 text-left text-body-sm text-danger hover:bg-danger/10"
                                 >
                                   Reject
@@ -576,29 +570,19 @@ function CreateReportForm({ onClose, onSubmit }: { onClose: () => void; onSubmit
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-body-sm font-medium text-text-secondary mb-2">Issue Type *</label>
-            <Select value={formData.type} onValueChange={(v) => setFormData(prev => ({ ...prev, type: v as InfrastructureIssueType }))}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select issue type" />
-              </SelectTrigger>
-              <SelectContent>
+            <Select value={formData.type} aria-label="Select issue type" onChange={(event) => { const v = event.currentTarget.value; setFormData(prev => ({ ...prev, type: v as InfrastructureIssueType })); }}>
                 {(Object.keys(issueTypeLabels) as InfrastructureIssueType[]).map((type) => (
-                  <SelectItem key={type} value={type}>{issueTypeLabels[type]}</SelectItem>
+                  <option key={type} value={type}>{issueTypeLabels[type]}</option>
                 ))}
-              </SelectContent>
             </Select>
           </div>
           <div>
             <label className="block text-body-sm font-medium text-text-secondary mb-2">Severity *</label>
-            <Select value={formData.severity} onValueChange={(v) => setFormData(prev => ({ ...prev, severity: v as HazardSeverity }))}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select severity" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="critical">Critical</SelectItem>
-              </SelectContent>
+            <Select value={formData.severity} aria-label="Select severity" onChange={(event) => { const v = event.currentTarget.value; setFormData(prev => ({ ...prev, severity: v as HazardSeverity })); }}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
             </Select>
           </div>
         </div>

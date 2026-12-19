@@ -102,7 +102,7 @@ export default function Analytics() {
             Fleet performance, safety metrics & operational intelligence
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={timeRange}
             onChange={(e) => setTimeRange(e.target.value)}
@@ -142,9 +142,9 @@ export default function Analytics() {
         {/* Trip & Compliance Trend */}
         <Card variant="elevated" padding="lg" className="lg:col-span-2">
           <CardHeader>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Fleet Activity & Compliance Trend</CardTitle>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant={metric === "trips" ? "primary" : "ghost"} size="sm" onClick={() => setMetric("trips")}>Trips</Button>
                 <Button variant={metric === "compliance" ? "primary" : "ghost"} size="sm" onClick={() => setMetric("compliance")}>Compliance</Button>
                 <Button variant={metric === "incidents" ? "primary" : "ghost"} size="sm" onClick={() => setMetric("incidents")}>Incidents</Button>

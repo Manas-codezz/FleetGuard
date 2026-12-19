@@ -65,7 +65,7 @@ export function Navbar() {
               Dashboard
             </Link>
             <Button variant="primary" size="md" asChild>
-              <Link href="/dashboard">Launch Dashboard</Link>
+              <Link href="/dashboard/fleet">Launch Fleet Sentinel</Link>
             </Button>
           </div>
 
@@ -98,7 +98,7 @@ export function Navbar() {
                 Dashboard
               </Link>
               <Button variant="primary" size="md" className="w-full" asChild>
-                <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)}>Launch Dashboard</Link>
+                <Link href="/dashboard/fleet" onClick={() => setIsMobileMenuOpen(false)}>Launch Fleet Sentinel</Link>
               </Button>
             </div>
           </div>

@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, useMapEvents } from "react-leaflet";
+import { useEffect } from "react";
+import { MapContainer, TileLayer, Popup, Circle, CircleMarker, Polyline, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { Truck, AlertTriangle, MapPin, Car, Bike } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Vehicle {
@@ -15,15 +14,18 @@ interface Vehicle {
   heading: number;
   status: string;
   risk: string;
+  advisory: { recommended_speed_kph: number };
 }
 
 interface Hazard {
   id: string;
+  label: string;
   type: string;
   severity: string;
   lat: number;
   lng: number;
   description: string;
+  record: { status: string };
 }
 
 interface RoadSegment {
@@ -40,6 +42,8 @@ interface MapViewProps {
   showHeatmap: boolean;
   mapView: "standard" | "satellite";
   onItemClick: (item: { type: string; data: any }) => void;
+  focusedHazard?: { lat: number; lng: number };
+  advisoryPoint?: { lat: number; lng: number } | null;
   className?: string;
 }
 
@@ -47,44 +51,26 @@ const center: [number, number] = [37.79, -122.4];
 const defaultZoom = 11;
 
 function VehicleMarker({ vehicle, onClick }: { vehicle: Vehicle; onClick: () => void }) {
-  const getIcon = () => {
-    const icons: Record<string, any> = {
-      Car: Car,
-      Truck: Truck,
-      Motorcycle: Bike,
-    };
-    return icons[vehicle.type] || Car;
-  };
-
-  const IconComponent = getIcon();
   const color = vehicle.status === "Emergency" ? "#ff4444" : vehicle.risk === "danger" ? "#ff4444" : vehicle.risk === "warning" ? "#ffaa00" : vehicle.risk === "caution" ? "#ffaa00" : "#00cc88";
 
   return (
-    <Marker position={[vehicle.lat, vehicle.lng]}>
-      <div
-        className={cn("flex items-center justify-center cursor-pointer transition-transform hover:scale-110", vehicle.status === "Emergency" && "animate-pulse")}
-        style={{
-          width: 36,
-          height: 36,
-          borderRadius: "50%",
-          backgroundColor: color,
-          boxShadow: `0 2px 8px ${color}80`,
-          border: "3px solid var(--color-bg-primary)",
-        }}
-        onClick={onClick}
-      >
-        <IconComponent className="w-5 h-5 text-white" />
-      </div>
+    <CircleMarker
+      center={[vehicle.lat, vehicle.lng]}
+      radius={9}
+      pathOptions={{ className: "simulation-vehicle-marker", color: "#fff", fillColor: color, fillOpacity: 0.95, weight: 2 }}
+      eventHandlers={{ click: onClick }}
+    >
       <Popup>
         <div className="p-2 min-w-[180px]">
           <div className="font-bold text-text-primary">{vehicle.id}</div>
           <div className="text-body-sm text-text-secondary">{vehicle.type} • {vehicle.speed} km/h</div>
+          <div className="text-body-sm text-text-secondary">Saved advisory: {vehicle.advisory.recommended_speed_kph} km/h</div>
           <div className="text-body-sm text-text-secondary">Heading: {vehicle.heading}°</div>
           <div className="text-body-sm text-text-secondary">Status: {vehicle.status}</div>
           <div className="text-body-sm text-text-secondary">Risk: {vehicle.risk}</div>
         </div>
       </Popup>
-    </Marker>
+    </CircleMarker>
   );
 }
 
@@ -99,24 +85,12 @@ function HazardMarker({ hazard, onClick }: { hazard: Hazard; onClick: () => void
   const color = severityColors[hazard.severity] || "#ff4444";
 
   return (
-    <Marker position={[hazard.lat, hazard.lng]}>
-      <div
-        className="flex items-center justify-center cursor-pointer animate-pulse"
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: "50%",
-          backgroundColor: color,
-          boxShadow: `0 2px 12px ${color}99`,
-          border: "3px solid var(--color-bg-primary)",
-        }}
-        onClick={onClick}
-      >
-        <AlertTriangle className="w-5 h-5 text-white" />
-      </div>
+    <CircleMarker center={[hazard.lat, hazard.lng]} radius={8}
+      pathOptions={{ className: "hazard-marker", color, fillColor: color, fillOpacity: hazard.record.status === "acknowledged" ? 0.45 : 0.9 }}
+      eventHandlers={{ click: onClick }}>
       <Popup>
         <div className="p-2 min-w-[200px]">
-          <div className="font-bold text-text-primary">{hazard.id}</div>
+          <div className="font-bold text-text-primary">{hazard.label}</div>
           <div className="text-body-sm text-text-secondary">{hazard.type}</div>
           <div className="text-body-sm text-text-secondary">{hazard.description}</div>
           <span className="inline-block mt-1 px-2 py-0.5 text-xs rounded-full bg-danger/10 text-danger-light">
@@ -124,21 +98,16 @@ function HazardMarker({ hazard, onClick }: { hazard: Hazard; onClick: () => void
           </span>
         </div>
       </Popup>
-    </Marker>
+    </CircleMarker>
   );
 }
 
 function RiskZone({ segment }: { segment: RoadSegment }) {
-  const riskColors: Record<string, string> = {
-    low: "rgba(0, 204, 136, 0.15)",
-    medium: "rgba(255, 170, 0, 0.15)",
-    high: "rgba(255, 68, 68, 0.15)",
-  };
-
   const borderColors: Record<string, string> = {
-    low: "rgba(0, 204, 136, 0.5)",
-    medium: "rgba(255, 170, 0, 0.5)",
-    high: "rgba(255, 68, 68, 0.5)",
+    safe: "#00cc88",
+    caution: "#ffaa00",
+    warning: "#ff6600",
+    danger: "#ff4444",
   };
 
   if (segment.coordinates.length < 2) return null;
@@ -183,6 +152,28 @@ function HeatmapLayer({ vehicles }: { vehicles: Vehicle[] }) {
   );
 }
 
+function ResizeMap() {
+  const map = useMap();
+  useEffect(() => {
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
+  return null;
+}
+
+function FocusMapLocation({ location }: { location?: { lat: number; lng: number } }) {
+  const map = useMap();
+  const lat = location?.lat;
+  const lng = location?.lng;
+  useEffect(() => {
+    if (lat !== undefined && lng !== undefined && !map.getBounds().contains([lat, lng])) {
+      map.panTo([lat, lng]);
+    }
+  }, [lat, lng, map]);
+  return null;
+}
+
 export default function MapView({
   vehicles,
   hazards,
@@ -190,26 +181,19 @@ export default function MapView({
   showHeatmap,
   mapView,
   onItemClick,
+  focusedHazard,
+  advisoryPoint,
   className,
 }: MapViewProps) {
-  const [mapInstance, setMapInstance] = useState<any>(null);
-
-  const handleMapReady = (map: any) => {
-    setMapInstance(map);
-  };
-
-  // Type assertion for whenReady callback
-  const whenReadyHandler = handleMapReady as () => void;
-
   return (
     <MapContainer
       center={center}
       zoom={defaultZoom}
       scrollWheelZoom={true}
-      whenReady={whenReadyHandler}
-      className={cn("w-full h-full", className)}
-      style={{ width: "100%", height: "100%" }}
+      className={cn("relative z-0 w-full h-full", className)}
     >
+      <ResizeMap />
+      <FocusMapLocation location={focusedHazard ?? advisoryPoint ?? undefined} />
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url={mapView === "satellite"
@@ -221,6 +205,13 @@ export default function MapView({
       />
 
       {showHeatmap && vehicles.length > 0 && <HeatmapLayer vehicles={vehicles} />}
+
+      {advisoryPoint && (
+        <CircleMarker center={[advisoryPoint.lat, advisoryPoint.lng]} radius={9}
+          pathOptions={{ className: "advisory-location-marker", color: "#a78bfa", fillColor: "#7c3aed", fillOpacity: 0.9 }}>
+          <Popup>Saved speed advisory location</Popup>
+        </CircleMarker>
+      )}
 
       {roadSegments.map((segment) => (
         <RiskZone key={segment.id} segment={segment} />
@@ -242,12 +233,6 @@ export default function MapView({
         />
       ))}
 
-      {/* Center marker for reference */}
-      <Marker position={center} opacity={0}>
-        <div className="w-8 h-8 rounded-full bg-primary/20 border-2 border-primary flex items-center justify-center">
-          <MapPin className="w-4 h-4 text-primary" />
-        </div>
-      </Marker>
     </MapContainer>
   );
 }

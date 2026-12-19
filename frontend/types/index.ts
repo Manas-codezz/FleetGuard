@@ -27,6 +27,14 @@ export interface PaginatedResponse<T> {
   totalPages: number;
 }
 
+export interface ApiPage<T> {
+  data: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
 export interface ApiResponse<T> {
   success: boolean;
   data?: T;
@@ -147,6 +155,7 @@ export enum V2VMessageType {
 }
 
 export enum DeviceType {
+  SIMULATED = 'simulated',
   ESP32_VEHICLE_A = 'esp32_vehicle_a',
   ESP32_VEHICLE_B = 'esp32_vehicle_b',
   ESP32_CAM = 'esp32_cam',
@@ -195,6 +204,32 @@ export interface VehicleCapabilities {
   maxSpeedKph: number;
 }
 
+/** Vehicle fields returned by the v1 registry API. */
+export interface VehicleRecord {
+  id: string;
+  vehicle_id: string;
+  license_plate: string | null;
+  vehicle_type: Vehicle["vehicleType"];
+  owner_id?: string | null;
+  status: "active" | "inactive" | "emergency" | "maintenance";
+  metadata: Record<string, unknown> | null;
+  last_known_location?: { coordinates?: number[]; latitude?: number; longitude?: number } | null;
+  last_seen_at?: string | null;
+}
+
+export interface VehicleRegistration {
+  vehicle_id: string;
+  license_plate?: string;
+  vehicle_type: VehicleRecord["vehicle_type"];
+}
+
+export interface VehicleRecordUpdate {
+  license_plate?: string;
+  vehicle_type?: VehicleRecord["vehicle_type"];
+  status?: VehicleRecord["status"];
+  metadata?: Record<string, unknown>;
+}
+
 export interface VehicleTelemetry extends BaseEntity {
   vehicleId: UUID;
   timestamp: Timestamp;
@@ -208,6 +243,15 @@ export interface VehicleTelemetry extends BaseEntity {
   turnSignal?: 'left' | 'right' | 'hazard' | 'none';
   source: DataSource;
   isSimulated: boolean;
+}
+
+/** Telemetry fields used by the dashboard's time series. */
+export interface VehicleSpeedSample {
+  timestamp: string;
+  speed_kph: number;
+  location?: { coordinates?: number[]; latitude?: number; longitude?: number };
+  source?: string;
+  is_simulated?: boolean;
 }
 
 export interface AccelerationData {
@@ -272,6 +316,53 @@ export interface SpeedFactor {
   impactKph: number; // Negative = reduction, Positive = increase
   severity: 'minor' | 'moderate' | 'major' | 'critical';
   confidence: number; // 0-1
+}
+
+export interface HazardRecord {
+  id: string;
+  hazard_id: string;
+  ai_detection_id: string | null;
+  type: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  status: 'active' | 'acknowledged' | 'resolved' | 'expired';
+  detection_method: string;
+  description: string;
+  confidence: number;
+  road_segment_id?: string | null;
+  location: { coordinates?: [number, number]; latitude?: number; longitude?: number };
+  metadata: { class_name?: string | null; source?: string; title?: string };
+  created_at: string;
+}
+
+export interface CameraDetectionRecord {
+  id: string;
+  detection_id: string;
+  vehicle_id: string;
+  timestamp: string;
+  source: string;
+  model_version: string;
+  processing_time_ms: number;
+  detections: { class_name: string; confidence: number; hazard_type?: string | null; hazard_severity?: HazardRecord["severity"] | null }[];
+}
+
+export interface DetectionStatistics {
+  total_detections: number;
+  detections_by_class: Record<string, number>;
+  avg_confidence: number;
+  avg_processing_time_ms: number;
+  model_version: string;
+  model_versions: Record<string, number>;
+}
+
+export interface CaptureVehicle {
+  id: string;
+  vehicle_id: string;
+}
+
+export interface VideoAnalysis {
+  frames_analyzed: number;
+  detections: CameraDetectionRecord[];
+  hazards: HazardRecord[];
 }
 
 export interface HazardEvent extends BaseEntity {
@@ -369,38 +460,44 @@ export interface RiskFactor {
   source: DataSource;
 }
 
-export interface InfrastructureReport extends BaseEntity {
-  reportId: string; // Human-readable (e.g., "INF-2024-001234")
+export interface InfrastructureReport {
+  id: UUID;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  report_id: string;
   type: InfrastructureIssueType;
   severity: HazardSeverity;
-  location: GeoLocation;
-  roadSegmentId?: UUID;
-  reportedBy: UUID;
+  location: GeoJSON.Point;
+  road_segment_id?: UUID;
+  reported_by: UUID;
   description: string;
   images: string[];
   status: InfrastructureIssueStatus;
-  assignedTo?: UUID;
-  verifiedAt?: Timestamp;
-  verifiedBy?: UUID;
-  resolvedAt?: Timestamp;
-  resolutionNotes?: string;
+  assigned_to?: UUID;
+  verified_at?: Timestamp;
+  verified_by?: UUID;
+  resolved_at?: Timestamp;
+  resolution_notes?: string;
   metadata?: Record<string, unknown>;
 }
 
-export interface AuthorityAction extends BaseEntity {
-  actionId: string;
+export interface AuthorityAction {
+  id: UUID;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  action_id: string;
   type: 'speed_limit_change' | 'road_closure' | 'signage_update' | 'maintenance_request' | 'hazard_mitigation' | 'curve_warning_install' | 'other';
   title: string;
   description: string;
-  location: GeoLocation;
-  roadSegmentId?: UUID;
-  relatedReportId?: UUID;
-  requestedBy: UUID;
-  status: AuthorityActionStatus;
+  location: GeoJSON.Point;
+  road_segment_id?: UUID;
+  related_report_id?: UUID;
+  requested_by: UUID;
+  status: `${AuthorityActionStatus}`;
   priority: 'low' | 'medium' | 'high' | 'urgent';
-  approvedBy?: UUID;
-  approvedAt?: Timestamp;
-  completedAt?: Timestamp;
+  approved_by?: UUID;
+  approved_at?: Timestamp;
+  completed_at?: Timestamp;
   metadata?: Record<string, unknown>;
 }
 
@@ -453,29 +550,32 @@ export interface V2VPayload {
   [key: string]: unknown;
 }
 
-export interface Device extends BaseEntity {
-  deviceId: string;
-  deviceType: DeviceType;
-  vehicleId?: UUID;
+export interface Device {
+  id: UUID;
+  device_id: string;
+  device_type: DeviceType;
+  vehicle_id: UUID | null;
   status: DeviceStatus;
-  firmwareVersion: string;
-  lastHeartbeatAt?: Timestamp;
+  firmware_version: string;
+  last_heartbeat_at: Timestamp | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
   configuration: DeviceConfiguration;
-  metadata?: Record<string, unknown>;
+  metadata: Record<string, unknown> | null;
 }
 
 export interface DeviceConfiguration {
-  transmitIntervalMs: number;
-  receiveEnabled: boolean;
-  encryptionEnabled: boolean;
-  gpsUpdateRateHz: number;
-  cameraEnabled: boolean;
-  cameraResolution?: '640x480' | '1280x720' | '1920x1080';
-  cameraFps?: number;
-  detectionEnabled: boolean;
-  detectionConfidenceThreshold: number;
-  v2vEnabled: boolean;
-  v2vChannel: number;
+  transmit_interval_ms: number;
+  receive_enabled: boolean;
+  encryption_enabled: boolean;
+  gps_update_rate_hz: number;
+  camera_enabled: boolean;
+  camera_resolution: string | null;
+  camera_fps: number | null;
+  detection_enabled: boolean;
+  detection_confidence_threshold: number;
+  v2v_enabled: boolean;
+  v2v_channel: number;
   [key: string]: unknown;
 }
 
@@ -518,7 +618,7 @@ export interface HazardReportRequest {
 export interface InfrastructureReportRequest {
   type: InfrastructureIssueType;
   severity: HazardSeverity;
-  location: GeoLocation;
+  location: { latitude: number; longitude: number };
   description: string;
   images: string[];
   reportedBy: UUID;
@@ -701,4 +801,111 @@ export interface HotspotStatistics {
       location: GeoJSON.Point;
     }>;
   };
+}
+export interface SimulationStatusResponse {
+  running: boolean;
+  vehicle_count: number;
+  last_update: string | null;
+  config: { update_interval_ms: number };
+}
+
+export interface SavedSpeedAdvisory {
+  id: string;
+  vehicle_id: string;
+  road_segment_id: string | null;
+  location: GeoJSON.Point;
+  current_speed_kph: number;
+  recommended_speed_kph: number;
+  posted_speed_limit_kph: number;
+  risk_level: RiskLevel;
+  valid_until: string;
+  created_at: string;
+  source: string;
+  factors: { type: string; description: string; impact_kph: number }[];
+}
+
+export interface SimulationMapVehicle {
+  vehicle_id: string;
+  label: string;
+  location: { type: 'Point'; coordinates: [number, number] };
+  timestamp: string;
+  speed_kph: number;
+  heading: number;
+  source: string;
+  advisory: SavedSpeedAdvisory;
+}
+
+export interface SimulationV2VContext {
+  location: SimulationMapVehicle["location"];
+  range_m: number;
+  peers: { vehicle_id: UUID; label: string; distance_m: number }[];
+  hazards: { id: UUID; hazard_id: string; description: string; severity: string; distance_m: number }[];
+}
+
+export interface SavedV2VMessage {
+  id: UUID;
+  message_id: string;
+  sender_vehicle_id: UUID;
+  recipient_vehicle_id: UUID | null;
+  priority: "low" | "normal" | "high" | "critical";
+  created_at: string;
+  expires_at: string | null;
+  is_active: boolean;
+  source?: string;
+  message_type?: string;
+  hazard_event_id?: string | null;
+  payload: {
+    hazard_id?: string;
+    hazard_description?: string;
+    sender_label?: string;
+    recipient_label?: string;
+    distance_m?: number;
+  };
+}
+
+export interface SimulationRiskAssessment {
+  vehicle_id: UUID;
+  vehicle: SimulationMapVehicle;
+  overall_risk_level: RiskLevel;
+  risk_score: number;
+  assessed_at: string;
+  valid_until: string;
+  recent_violation_count: number;
+  violation_window_minutes: number;
+  camera_hazard_radius_m: number;
+  recommended_actions: string[];
+  factors: {
+    category: 'speed' | 'speed_violations' | 'hazard' | 'v2v';
+    score: number;
+    weight: number;
+    description: string;
+  }[];
+  nearby_camera_hazards: NearbyRiskHazard[];
+  nearby_v2v_hazards: (NearbyRiskHazard & {
+    message_id: UUID;
+    sender_label: string;
+    expires_at: string;
+  })[];
+}
+
+interface NearbyRiskHazard {
+  id: UUID;
+  hazard_id: string;
+  description: string;
+  severity: string;
+  status: string;
+  distance_m: number;
+}
+
+export interface SavedRiskAssessment extends SimulationRiskAssessment {
+  id: UUID;
+  created_at: string;
+  road_segment_id: UUID | null;
+  alert: {
+    kind: 'speeding' | 'camera_hazard' | 'v2v_hazard';
+    message: string;
+    expires_at: string;
+    hazard_id: UUID | null;
+    v2v_message_id: UUID | null;
+  } | null;
 }

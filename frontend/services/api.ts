@@ -9,20 +9,25 @@ import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'ax
 import type {
   ApiResponse,
   ApiError,
-  Vehicle,
+  ApiPage,
+  VehicleRecord,
+  VehicleRecordUpdate,
+  VehicleRegistration,
   VehicleTelemetry,
+  VehicleSpeedSample,
   HazardEvent,
+  HazardRecord,
+  CameraDetectionRecord,
+  CaptureVehicle,
+  DetectionStatistics,
+  VideoAnalysis,
   SpeedRecommendation,
-  RiskAssessment,
   InfrastructureReport,
   AuthorityAction,
   V2VMessage,
   Device,
-  AIDetection,
   RoadSegment,
   PaginatedResponse,
-  CreateVehicleRequest,
-  UpdateVehicleRequest,
   TelemetryIngestRequest,
   HazardReportRequest,
   InfrastructureReportRequest,
@@ -32,6 +37,12 @@ import type {
   RoadAnalytics,
   GridCellHotspot,
   HotspotStatistics,
+  SimulationMapVehicle,
+  SimulationV2VContext,
+  SavedV2VMessage,
+  SavedRiskAssessment,
+  SimulationStatusResponse,
+  SavedSpeedAdvisory,
 } from '@/types';
 
 // ============================================
@@ -42,6 +53,30 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000';
 
 const DEFAULT_TIMEOUT = 30000; // 30 seconds
+const SESSION_EVENT = 'fleetguard:session';
+
+export function getSessionToken(): string | null {
+  return typeof window === 'undefined' ? null : localStorage.getItem('auth_token');
+}
+
+export function subscribeToSession(onChange: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === 'auth_token' || event.key === null) onChange();
+  };
+  window.addEventListener(SESSION_EVENT, onChange);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(SESSION_EVENT, onChange);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export interface OperatorSession {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: string;
+}
 
 // ============================================
 // AXIOS INSTANCE
@@ -49,7 +84,6 @@ const DEFAULT_TIMEOUT = 30000; // 30 seconds
 
 class ApiClient {
   private client: AxiosInstance;
-  private authToken: string | null = null;
 
   constructor() {
     this.client = axios.create({
@@ -67,8 +101,9 @@ class ApiClient {
     // Request interceptor - add auth token
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
-        if (this.authToken) {
-          config.headers.Authorization = `Bearer ${this.authToken}`;
+        const token = getSessionToken();
+        if (token) {
+          config.headers.Authorization = `Bearer ${token}`;
         }
         // Add request timestamp for debugging
         config.headers['X-Request-Time'] = new Date().toISOString();
@@ -80,16 +115,17 @@ class ApiClient {
     // Response interceptor - handle errors
     this.client.interceptors.response.use(
       (response) => response,
-      (error: AxiosError<ApiResponse<unknown>>) => {
+      (error: AxiosError<ApiResponse<unknown> & { detail?: string }>) => {
+        const detail = error.response?.data?.detail;
         const apiError: ApiError = error.response?.data?.error || {
           code: 'UNKNOWN_ERROR',
-          message: error.message || 'An unknown error occurred',
+          message: typeof detail === 'string' ? detail : error.message || 'An unknown error occurred',
         };
 
         // Handle specific error codes
-        if (error.response?.status === 401) {
-          this.clearAuthToken();
-          // Could trigger logout flow here
+        const token = getSessionToken();
+        if (token && error.response?.status === 401 && error.config?.headers.Authorization === `Bearer ${token}`) {
+          this.setAuthToken(null);
         }
 
         return Promise.reject({
@@ -101,17 +137,13 @@ class ApiClient {
   }
 
   setAuthToken(token: string | null): void {
-    this.authToken = token;
+    if (typeof window === 'undefined' || token === getSessionToken()) return;
     if (token) {
       localStorage.setItem('auth_token', token);
     } else {
       localStorage.removeItem('auth_token');
     }
-  }
-
-  private clearAuthToken(): void {
-    this.authToken = null;
-    localStorage.removeItem('auth_token');
+    window.dispatchEvent(new Event(SESSION_EVENT));
   }
 
   getClient(): AxiosInstance {
@@ -122,56 +154,94 @@ class ApiClient {
   // GENERIC REQUEST METHODS
   // ============================================
 
-  async get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-    const response = await this.client.get<ApiResponse<T>>(url, { params });
+  async get<T>(url: string, params?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+    const response = await this.client.get<ApiResponse<T> | T>(url, { params, signal });
     return this.extractData(response);
   }
 
   async post<T>(url: string, data?: unknown): Promise<T> {
-    const response = await this.client.post<ApiResponse<T>>(url, data);
+    const response = await this.client.post<ApiResponse<T> | T>(url, data);
     return this.extractData(response);
   }
 
   async put<T>(url: string, data?: unknown): Promise<T> {
-    const response = await this.client.put<ApiResponse<T>>(url, data);
+    const response = await this.client.put<ApiResponse<T> | T>(url, data);
     return this.extractData(response);
   }
 
   async patch<T>(url: string, data?: unknown): Promise<T> {
-    const response = await this.client.patch<ApiResponse<T>>(url, data);
+    const response = await this.client.patch<ApiResponse<T> | T>(url, data);
     return this.extractData(response);
   }
 
   async delete<T>(url: string): Promise<T> {
-    const response = await this.client.delete<ApiResponse<T>>(url);
+    const response = await this.client.delete<ApiResponse<T> | T>(url);
     return this.extractData(response);
   }
 
-  private extractData<T>(response: { data: ApiResponse<T> }): T {
-    if (!response.data.success) {
-      throw new Error(response.data.error?.message || 'Request failed');
+  private extractData<T>(response: { data: ApiResponse<T> | T }): T {
+    const body = response.data;
+    if (body && typeof body === 'object' && 'success' in body && typeof body.success === 'boolean') {
+      const envelope = body as ApiResponse<T>;
+      if (!envelope.success) {
+        throw new Error(envelope.error?.message || 'Request failed');
+      }
+      return envelope.data as T;
     }
-    return response.data.data as T;
+    return body as T;
+  }
+
+  async signIn(email: string, password: string): Promise<void> {
+    const response = await this.client.post<{ access_token: string }>(
+      '/api/v1/auth/login',
+      new URLSearchParams({ username: email, password }),
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+    );
+    this.setAuthToken(response.data.access_token);
+  }
+
+  async registerDriver(email: string, password: string): Promise<void> {
+    await this.post('/api/v1/auth/register', { email, password });
+  }
+
+  getCurrentOperator(signal?: AbortSignal): Promise<OperatorSession> {
+    return this.get('/api/v1/auth/me', undefined, signal);
+  }
+
+  updateCurrentOperator(fullName: string): Promise<OperatorSession> {
+    return this.patch('/api/v1/auth/me', { full_name: fullName });
+  }
+
+  async signOut(): Promise<void> {
+    const token = getSessionToken();
+    if (!token) return;
+    try {
+      await this.post('/api/v1/auth/logout');
+    } finally {
+      if (getSessionToken() === token) this.setAuthToken(null);
+    }
   }
 
   // ============================================
   // VEHICLE API
   // ============================================
 
-  async getVehicles(params?: { page?: number; pageSize?: number; status?: string }): Promise<PaginatedResponse<Vehicle>> {
-    return this.get('/api/v1/vehicles', params);
+  async getVehicles(params?: { page?: number; pageSize?: number; status?: VehicleRecord['status']; signal?: AbortSignal }): Promise<ApiPage<VehicleRecord>> {
+    return this.get('/api/v1/vehicles', {
+      page: params?.page, page_size: params?.pageSize, status_filter: params?.status,
+    }, params?.signal);
   }
 
-  async getVehicle(id: string): Promise<Vehicle> {
-    return this.get(`/api/v1/vehicles/${id}`);
+  async getVehicle(id: string, signal?: AbortSignal): Promise<VehicleRecord> {
+    return this.get(`/api/v1/vehicles/${encodeURIComponent(id)}`, undefined, signal);
   }
 
-  async createVehicle(data: CreateVehicleRequest): Promise<Vehicle> {
+  async createVehicle(data: VehicleRegistration): Promise<VehicleRecord> {
     return this.post('/api/v1/vehicles', data);
   }
 
-  async updateVehicle(id: string, data: UpdateVehicleRequest): Promise<Vehicle> {
-    return this.patch(`/api/v1/vehicles/${id}`, data);
+  async updateVehicle(id: string, data: VehicleRecordUpdate): Promise<VehicleRecord> {
+    return this.patch(`/api/v1/vehicles/${encodeURIComponent(id)}`, data);
   }
 
   async deleteVehicle(id: string): Promise<void> {
@@ -182,7 +252,25 @@ class ApiClient {
     vehicleId: string,
     params?: { startTime?: string; endTime?: string; limit?: number }
   ): Promise<VehicleTelemetry[]> {
-    return this.get(`/api/v1/vehicles/${vehicleId}/telemetry`, params);
+    return this.get(`/api/v1/telemetry/vehicle/${vehicleId}`, {
+      start_time: params?.startTime, end_time: params?.endTime, limit: params?.limit,
+    });
+  }
+
+  getLatestVehicleSpeed(id: string, signal?: AbortSignal): Promise<VehicleSpeedSample | null> {
+    return this.get(`/api/v1/telemetry/vehicle/${encodeURIComponent(id)}/latest`, undefined, signal);
+  }
+
+  getVehicleSpeedSamples(id: string, window: { startTime: string; endTime: string; limit: number }, signal: AbortSignal): Promise<VehicleSpeedSample[]> {
+    return this.get(`/api/v1/telemetry/vehicle/${encodeURIComponent(id)}`, {
+      start_time: window.startTime, end_time: window.endTime, limit: window.limit,
+    }, signal);
+  }
+
+  getVehicleSpeedStats(id: string, window: { startTime: string; endTime: string }, signal: AbortSignal): Promise<{ record_count: number; avg_speed_kph: number }> {
+    return this.get(`/api/v1/telemetry/vehicle/${encodeURIComponent(id)}/stats`, {
+      start_time: window.startTime, end_time: window.endTime,
+    }, signal);
   }
 
   async ingestTelemetry(data: TelemetryIngestRequest): Promise<{ ingested: number }> {
@@ -199,16 +287,20 @@ class ApiClient {
 
   async getSpeedHistory(
     vehicleId: string,
-    params?: { startTime?: string; endTime?: string; limit?: number }
-  ): Promise<SpeedRecommendation[]> {
-    return this.get(`/api/v1/vehicles/${vehicleId}/speed-history`, params);
+    params?: { startTime?: string; endTime?: string; limit?: number; source?: 'simulated' | 'engine'; signal?: AbortSignal }
+  ): Promise<SavedSpeedAdvisory[]> {
+    return this.get(`/api/v1/speed/vehicle/${vehicleId}/history`, {
+      start_time: params?.startTime, end_time: params?.endTime, limit: params?.limit, source: params?.source,
+    }, params?.signal);
   }
 
   async getSpeedViolations(
     vehicleId: string,
-    params?: { startTime?: string; endTime?: string; limit?: number }
-  ): Promise<SpeedRecommendation[]> {
-    return this.get(`/api/v1/vehicles/${vehicleId}/speed-violations`, params);
+    params?: { startTime?: string; endTime?: string; limit?: number; source?: 'simulated' | 'engine' }
+  ): Promise<SavedSpeedAdvisory[]> {
+    return this.get(`/api/v1/speed/vehicle/${vehicleId}/violations`, {
+      start_time: params?.startTime, end_time: params?.endTime, limit: params?.limit, source: params?.source,
+    });
   }
 
   // ============================================
@@ -222,25 +314,37 @@ class ApiClient {
     severity?: string;
     status?: string;
     vehicleId?: string;
+    openOnly?: boolean;
     startTime?: string;
     endTime?: string;
-  }): Promise<PaginatedResponse<HazardEvent>> {
-    return this.get('/api/v1/hazards', params);
+    signal?: AbortSignal;
+  }): Promise<ApiPage<HazardRecord>> {
+    return this.get('/api/v1/hazards', {
+      page: params?.page,
+      page_size: params?.pageSize,
+      type: params?.type,
+      severity: params?.severity,
+      status: params?.status,
+      open_only: params?.openOnly,
+      vehicle_id: params?.vehicleId,
+      start_time: params?.startTime,
+      end_time: params?.endTime,
+    }, params?.signal);
   }
 
-  async getHazard(id: string): Promise<HazardEvent> {
-    return this.get(`/api/v1/hazards/${id}`);
+  async getHazard(id: string, signal?: AbortSignal): Promise<HazardRecord> {
+    return this.get(`/api/v1/hazards/${encodeURIComponent(id)}`, undefined, signal);
   }
 
   async reportHazard(data: HazardReportRequest): Promise<HazardEvent> {
     return this.post('/api/v1/hazards', data);
   }
 
-  async acknowledgeHazard(id: string): Promise<HazardEvent> {
+  async acknowledgeHazard(id: string): Promise<HazardRecord> {
     return this.post(`/api/v1/hazards/${id}/acknowledge`);
   }
 
-  async resolveHazard(id: string): Promise<HazardEvent> {
+  async resolveHazard(id: string): Promise<HazardRecord> {
     return this.post(`/api/v1/hazards/${id}/resolve`);
   }
 
@@ -251,27 +355,67 @@ class ApiClient {
     cameraId?: string;
     startTime?: string;
     endTime?: string;
-  }): Promise<PaginatedResponse<AIDetection>> {
-    return this.get('/api/v1/ai/detections', params);
+    signal?: AbortSignal;
+  }): Promise<ApiPage<CameraDetectionRecord>> {
+    return this.get('/api/v1/ai/detections', {
+      page: params?.page,
+      page_size: params?.pageSize,
+      vehicle_id: params?.vehicleId,
+      camera_id: params?.cameraId,
+      start_time: params?.startTime,
+      end_time: params?.endTime,
+    }, params?.signal);
   }
 
-  async getAIDetection(id: string): Promise<AIDetection> {
+  async getAIDetection(id: string): Promise<CameraDetectionRecord> {
     return this.get(`/api/v1/ai/detections/${id}`);
+  }
+
+  getDetectionStatistics(signal?: AbortSignal): Promise<DetectionStatistics> {
+    return this.get('/api/v1/ai/statistics', undefined, signal);
+  }
+
+  async getCaptureVehicles(signal?: AbortSignal): Promise<CaptureVehicle[]> {
+    return this.get('/api/v1/ai/video/vehicles', undefined, signal);
+  }
+
+  async analyzeCameraVideo(form: FormData, options?: {
+    signal?: AbortSignal;
+    onProgress?: (progress: number | undefined) => void;
+  }): Promise<VideoAnalysis> {
+    const response = await this.client.postForm<VideoAnalysis>('/api/v1/ai/video', form, {
+      timeout: 120000,
+      signal: options?.signal,
+      onUploadProgress: options?.onProgress ? ({ progress }) => options.onProgress?.(progress) : undefined,
+    });
+    return this.extractData(response);
   }
 
   // ============================================
   // RISK ASSESSMENT API
   // ============================================
 
-  async getRiskAssessment(request: RiskAssessmentRequest): Promise<RiskAssessment> {
-    return this.post('/api/v1/risk/assessment', request);
+  async getRiskAssessment(request: RiskAssessmentRequest): Promise<SavedRiskAssessment> {
+    return this.post('/api/v1/risk/assessment', {
+      vehicle_id: request.vehicleId,
+      location: request.location,
+      road_segment_id: request.roadSegmentId,
+      include_v2v: request.includeV2V,
+    });
+  }
+
+  async refreshSimulationRisk(): Promise<SavedRiskAssessment[]> {
+    return this.post('/api/v1/risk/simulation/refresh');
   }
 
   async getRiskHistory(
     vehicleId: string,
-    params?: { startTime?: string; endTime?: string; limit?: number }
-  ): Promise<RiskAssessment[]> {
-    return this.get(`/api/v1/vehicles/${vehicleId}/risk-history`, params);
+    params?: { startTime?: string; endTime?: string; limit?: number; alertsOnly?: boolean; signal?: AbortSignal }
+  ): Promise<SavedRiskAssessment[]> {
+    return this.get(`/api/v1/risk/vehicle/${vehicleId}/history`, {
+      start_time: params?.startTime, end_time: params?.endTime, limit: params?.limit,
+      alerts_only: params?.alertsOnly,
+    }, params?.signal);
   }
 
   // ============================================
@@ -283,12 +427,18 @@ class ApiClient {
     pageSize?: number;
     roadClass?: string;
     bounds?: string;
-  }): Promise<PaginatedResponse<RoadSegment>> {
-    return this.get('/api/v1/roads/segments', params);
+    signal?: AbortSignal;
+  }): Promise<ApiPage<RoadSegment>> {
+    return this.get('/api/v1/roads/segments', {
+      page: params?.page,
+      page_size: params?.pageSize,
+      road_class: params?.roadClass,
+      bounds: params?.bounds,
+    }, params?.signal);
   }
 
-  async getRoadSegment(id: string): Promise<RoadSegment> {
-    return this.get(`/api/v1/roads/segments/${id}`);
+  async getRoadSegment(id: string, signal?: AbortSignal): Promise<RoadSegment> {
+    return this.get(`/api/v1/roads/segments/${encodeURIComponent(id)}`, undefined, signal);
   }
 
   async getInfrastructureReports(params?: {
@@ -298,19 +448,19 @@ class ApiClient {
     status?: string;
     severity?: string;
     bounds?: string;
-  }): Promise<PaginatedResponse<InfrastructureReport>> {
-    return this.get('/api/v1/roads/infrastructure-reports', params);
+  }): Promise<ApiPage<InfrastructureReport>> {
+    return this.get('/api/v1/infrastructure/reports', params);
   }
 
   async createInfrastructureReport(data: InfrastructureReportRequest): Promise<InfrastructureReport> {
-    return this.post('/api/v1/roads/infrastructure-reports', data);
+    return this.post('/api/v1/infrastructure/reports', data);
   }
 
   async updateInfrastructureReport(
     id: string,
     data: Partial<InfrastructureReport>
   ): Promise<InfrastructureReport> {
-    return this.patch(`/api/v1/roads/infrastructure-reports/${id}`, data);
+    return this.patch(`/api/v1/infrastructure/reports/${id}`, data);
   }
 
   async getAuthorityActions(params?: {
@@ -318,7 +468,7 @@ class ApiClient {
     pageSize?: number;
     status?: string;
     type?: string;
-  }): Promise<PaginatedResponse<AuthorityAction>> {
+  }): Promise<ApiPage<AuthorityAction>> {
     return this.get('/api/v1/authority/actions', params);
   }
 
@@ -347,31 +497,31 @@ class ApiClient {
   // ============================================
 
   async getGridHotspots(params?: {
-    minLat?: number;
-    maxLat?: number;
-    minLng?: number;
-    maxLng?: number;
-    startTime?: string;
-    endTime?: string;
-    gridSize?: number;
-    minHazards?: number;
-    timeWindowHours?: number;
+    min_lat?: number;
+    max_lat?: number;
+    min_lng?: number;
+    max_lng?: number;
+    start_time?: string;
+    end_time?: string;
+    grid_size?: number;
+    min_hazards?: number;
+    time_window_hours?: number;
   }): Promise<GridCellHotspot[]> {
     return this.get('/api/v1/hotspots/grid', params);
   }
 
   async getSegmentHotspots(params?: {
-    startTime?: string;
-    endTime?: string;
-    minHazards?: number;
-    timeWindowHours?: number;
+    start_time?: string;
+    end_time?: string;
+    min_hazards?: number;
+    time_window_hours?: number;
   }): Promise<any[]> {
     return this.get('/api/v1/hotspots/segments', params);
   }
 
   async getHotspotStatistics(params?: {
-    startTime?: string;
-    endTime?: string;
+    start_time?: string;
+    end_time?: string;
   }): Promise<HotspotStatistics> {
     return this.get('/api/v1/hotspots/statistics', params);
   }
@@ -391,16 +541,27 @@ class ApiClient {
     vehicleId?: string;
     startTime?: string;
     endTime?: string;
-  }): Promise<PaginatedResponse<V2VMessage>> {
-    return this.get('/api/v1/v2v/messages', params);
+    direction?: 'all' | 'sent' | 'received';
+    activeOnly?: boolean;
+    signal?: AbortSignal;
+  }): Promise<ApiPage<SavedV2VMessage>> {
+    return this.get('/api/v1/v2v/messages', {
+      page: params?.page, page_size: params?.pageSize, message_type: params?.messageType,
+      vehicle_id: params?.vehicleId, start_time: params?.startTime, end_time: params?.endTime,
+      direction: params?.direction, active_only: params?.activeOnly,
+    }, params?.signal);
   }
 
-  async sendV2VMessage(data: Partial<V2VMessage>): Promise<V2VMessage> {
+  async sendV2VMessage(data: { sender_vehicle_id: string; recipient_vehicle_id: string; hazard_id: string }): Promise<SavedV2VMessage> {
     return this.post('/api/v1/v2v/messages', data);
   }
 
-  async broadcastV2VMessage(data: Partial<V2VMessage>): Promise<{ sent: number }> {
+  async broadcastV2VMessage(data: { sender_vehicle_id: string; hazard_id: string }): Promise<{ sent: number; already_delivered: number }> {
     return this.post('/api/v1/v2v/broadcast', data);
+  }
+
+  async getSimulationV2VContext(vehicleId: string, signal?: AbortSignal): Promise<SimulationV2VContext> {
+    return this.get(`/api/v1/v2v/simulation/context/${encodeURIComponent(vehicleId)}`, undefined, signal);
   }
 
   // ============================================
@@ -413,23 +574,26 @@ class ApiClient {
     type?: string;
     status?: string;
     vehicleId?: string;
-  }): Promise<PaginatedResponse<Device>> {
-    return this.get('/api/v1/devices', params);
+  }): Promise<ApiPage<Device>> {
+    return this.get('/api/v1/devices', {
+      page: params?.page, page_size: params?.pageSize, type: params?.type,
+      status: params?.status, vehicle_id: params?.vehicleId,
+    });
   }
 
   async getDevice(id: string): Promise<Device> {
     return this.get(`/api/v1/devices/${id}`);
   }
 
-  async registerDevice(data: Partial<Device>): Promise<Device> {
+  async registerDevice(data: Pick<Device, 'device_id' | 'device_type'> & Partial<Pick<Device, 'vehicle_id' | 'firmware_version' | 'configuration' | 'metadata'>>): Promise<Device> {
     return this.post('/api/v1/devices', data);
   }
 
-  async updateDevice(id: string, data: Partial<Device>): Promise<Device> {
+  async updateDevice(id: string, data: { vehicle_id?: string | null } & Partial<Pick<Device, 'firmware_version' | 'configuration' | 'metadata'>>): Promise<Device> {
     return this.patch(`/api/v1/devices/${id}`, data);
   }
 
-  async getDeviceStatus(id: string): Promise<{ status: string; lastHeartbeat: string }> {
+  async getDeviceStatus(id: string): Promise<Device> {
     return this.get(`/api/v1/devices/${id}/status`);
   }
 
@@ -445,15 +609,27 @@ class ApiClient {
     return this.patch('/api/v1/simulation/config', config);
   }
 
-  async startSimulation(): Promise<{ status: string }> {
-    return this.post('/api/v1/simulation/start');
+  async getSimulationStatus(): Promise<SimulationStatusResponse> {
+    return this.get('/api/v1/simulation/status');
   }
 
-  async stopSimulation(): Promise<{ status: string }> {
+  async getSimulationSnapshot(): Promise<SimulationMapVehicle[]> {
+    return this.get('/api/v1/simulation/snapshot');
+  }
+
+  async advanceSimulation(): Promise<void> {
+    await this.post('/api/v1/simulation/tick?paced=true');
+  }
+
+  async startSimulation(scenario?: 'v2v_pair'): Promise<SimulationStatusResponse> {
+    return this.post('/api/v1/simulation/start', scenario ? { scenario } : undefined);
+  }
+
+  async stopSimulation(): Promise<SimulationStatusResponse> {
     return this.post('/api/v1/simulation/stop');
   }
 
-  async resetSimulation(): Promise<{ status: string }> {
+  async resetSimulation(): Promise<SimulationStatusResponse> {
     return this.post('/api/v1/simulation/reset');
   }
 
@@ -483,17 +659,7 @@ export const apiClient = new ApiClient();
 import { useEffect, useState } from 'react';
 
 export function useApiClient(): ApiClient {
-  const [client] = useState(() => apiClient);
-
-  useEffect(() => {
-    // Restore auth token from localStorage on mount
-    const token = localStorage.getItem('auth_token');
-    if (token) {
-      client.setAuthToken(token);
-    }
-  }, [client]);
-
-  return client;
+  return apiClient;
 }
 
 // ============================================

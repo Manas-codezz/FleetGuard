@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
+import { Badge, type BadgeProps } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
+import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { cn } from "@/lib/utils";
 import {
@@ -38,7 +38,7 @@ import {
   Building2,
 } from "lucide-react";
 import { apiClient } from "@/services/api";
-import type { AuthorityAction, PaginatedResponse, InfrastructureReport, InfrastructureIssueStatus } from "@/types";
+import type { AuthorityAction } from "@/types";
 
 const actionTypeLabels: Record<string, string> = {
   speed_limit_change: "Speed Limit Change",
@@ -57,14 +57,14 @@ const actionStatusLabels: Record<string, string> = {
   completed: "Completed",
 };
 
-const statusColors: Record<string, string> = {
+const statusColors: Record<string, BadgeProps["variant"]> = {
   pending: "warning",
   approved: "info",
   rejected: "danger",
   completed: "success",
 };
 
-const priorityColors: Record<string, string> = {
+const priorityColors: Record<string, BadgeProps["variant"]> = {
   low: "info",
   medium: "warning",
   high: "danger",
@@ -100,7 +100,7 @@ export default function AuthorityDashboard() {
       if (filters.status) params.status = filters.status;
       if (filters.type) params.type = filters.type;
 
-      const response = await apiClient.getAuthorityActions(params) as PaginatedResponse<AuthorityAction>;
+      const response = await apiClient.getAuthorityActions(params);
       setActions(response.data);
       setTotal(response.total);
       setTotalPages(response.total_pages);
@@ -156,13 +156,13 @@ export default function AuthorityDashboard() {
     }
   };
 
-  const handleUpdateStatus = async (actionId: string, status: string) => {
+  const handleUpdateStatus = async (actionId: string, status: AuthorityAction["status"]) => {
     try {
       await apiClient.updateAuthorityAction(actionId, { status });
       fetchActions();
       fetchStatistics();
       if (selectedAction?.id === actionId) {
-        setSelectedAction({ ...selectedAction, status: status as any });
+        setSelectedAction({ ...selectedAction, status });
       }
     } catch (error) {
       console.error("Failed to update status:", error);
@@ -231,27 +231,17 @@ export default function AuthorityDashboard() {
               <Filter className="w-4 h-4 text-text-muted" />
               <span className="text-body-sm font-medium text-text-secondary">Filters:</span>
             </div>
-            <Select value={filters.type} onValueChange={(v) => handleFilterChange("type", v)}>
-              <SelectTrigger className="w-48">
-                <SelectValue placeholder="All Types" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">All Types</SelectItem>
+            <Select value={filters.type} aria-label="All Types" className="w-48" onChange={(event) => { const v = event.currentTarget.value; handleFilterChange("type", v); }}>
+                <option value="">All Types</option>
                 {(Object.keys(actionTypeLabels) as string[]).map((type) => (
-                  <SelectItem key={type} value={type}>{actionTypeLabels[type]}</SelectItem>
+                  <option key={type} value={type}>{actionTypeLabels[type]}</option>
                 ))}
-              </SelectContent>
             </Select>
-            <Select value={filters.status} onValueChange={(v) => handleFilterChange("status", v)}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="All Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="">All Status</SelectItem>
+            <Select value={filters.status} aria-label="All Status" className="w-40" onChange={(event) => { const v = event.currentTarget.value; handleFilterChange("status", v); }}>
+                <option value="">All Status</option>
                 {(Object.keys(actionStatusLabels) as string[]).map((status) => (
-                  <SelectItem key={status} value={status}>{actionStatusLabels[status]}</SelectItem>
+                  <option key={status} value={status}>{actionStatusLabels[status]}</option>
                 ))}
-              </SelectContent>
             </Select>
             <DatePicker
               value={filters.startDate}
@@ -335,7 +325,7 @@ export default function AuthorityDashboard() {
                             <div className="relative">
                               <Button variant="ghost" size="sm" iconLeft={<MoreVertical className="w-4 h-4" />} aria-label="More actions" />
                               <div className="absolute right-0 top-full mt-1 w-40 bg-background-card border border-border rounded-xl shadow-lg py-1 z-50">
-                                {(["approved", "completed"] as string[]).map((status) => (
+                                {(["approved", "completed"] as const).map((status) => (
                                   action.status !== status && (
                                     <button
                                       key={status}
@@ -521,15 +511,10 @@ function CreateActionForm({ onClose, onSubmit }: { onClose: () => void; onSubmit
       <form onSubmit={handleSubmit} className="p-6 space-y-6">
         <div>
           <label className="block text-body-sm font-medium text-text-secondary mb-2">Action Type *</label>
-          <Select value={formData.type} onValueChange={(v) => setFormData(prev => ({ ...prev, type: v }))}>
-            <SelectTrigger>
-              <SelectValue placeholder="Select action type" />
-            </SelectTrigger>
-            <SelectContent>
+          <Select value={formData.type} aria-label="Select action type" onChange={(event) => { const v = event.currentTarget.value; setFormData(prev => ({ ...prev, type: v })); }}>
               {(Object.keys(actionTypeLabels) as string[]).map((type) => (
-                <SelectItem key={type} value={type}>{actionTypeLabels[type]}</SelectItem>
+                <option key={type} value={type}>{actionTypeLabels[type]}</option>
               ))}
-            </SelectContent>
           </Select>
         </div>
 
@@ -557,16 +542,11 @@ function CreateActionForm({ onClose, onSubmit }: { onClose: () => void; onSubmit
         <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-body-sm font-medium text-text-secondary mb-2">Priority *</label>
-            <Select value={formData.priority} onValueChange={(v) => setFormData(prev => ({ ...prev, priority: v }))}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select priority" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="low">Low</SelectItem>
-                <SelectItem value="medium">Medium</SelectItem>
-                <SelectItem value="high">High</SelectItem>
-                <SelectItem value="urgent">Urgent</SelectItem>
-              </SelectContent>
+            <Select value={formData.priority} aria-label="Select priority" onChange={(event) => { const v = event.currentTarget.value; setFormData(prev => ({ ...prev, priority: v })); }}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
             </Select>
           </div>
           <div>

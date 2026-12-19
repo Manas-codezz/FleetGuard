@@ -11,14 +11,14 @@ const config: Config = {
       colors: {
         // RoadGuard 360 Design System
         background: {
-          DEFAULT: '#0a0f1a',
-          card: '#111827',
-          elevated: '#1a2335',
+          DEFAULT: 'rgb(var(--surface-main, 10 15 26) / <alpha-value>)',
+          card: 'rgb(var(--surface-card, 17 24 39) / <alpha-value>)',
+          elevated: 'rgb(var(--surface-elevated, 26 35 53) / <alpha-value>)',
         },
         primary: {
-          DEFAULT: '#00b4d8', // Electric blue
-          light: '#48cae4',
-          dark: '#0096c7',
+          DEFAULT: 'rgb(var(--action-main, 0 180 216) / <alpha-value>)',
+          light: 'rgb(var(--action-text, 72 202 228) / <alpha-value>)',
+          dark: 'rgb(var(--action-hover, 0 150 199) / <alpha-value>)',
         },
         success: {
           DEFAULT: '#2ecc71', // Green for safe
@@ -36,18 +36,18 @@ const config: Config = {
           dark: '#c0392b',
         },
         text: {
-          primary: '#ffffff',
-          secondary: '#a0aec0',
-          muted: '#718096',
+          primary: 'rgb(var(--ink-main, 255 255 255) / <alpha-value>)',
+          secondary: 'rgb(var(--ink-secondary, 160 174 192) / <alpha-value>)',
+          muted: 'rgb(var(--ink-muted, 113 128 150) / <alpha-value>)',
         },
         border: {
-          DEFAULT: '#2d3748',
-          light: '#4a5568',
+          DEFAULT: 'rgb(var(--line-main, 45 55 72) / <alpha-value>)',
+          light: 'rgb(var(--line-strong, 74 85 104) / <alpha-value>)',
         },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-        mono: ['JetBrains Mono', 'monospace'],
+        sans: ['Inter Variable', 'system-ui', 'sans-serif'],
+        mono: ['JetBrains Mono Variable', 'monospace'],
       },
       fontSize: {
         'display-xl': ['3.5rem', { lineHeight: '1.1', letterSpacing: '-0.02em' }],

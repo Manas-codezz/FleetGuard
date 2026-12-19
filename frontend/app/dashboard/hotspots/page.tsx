@@ -2,10 +2,9 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { Badge } from "@/components/ui/Badge";
+import { Badge, type BadgeProps } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
 import { cn } from "@/lib/utils";
 import {
   MapPin,
@@ -35,7 +34,7 @@ import dynamic from "next/dynamic";
 
 const MapComponent = dynamic(() => import("@/components/dashboard/HotspotMapView"), { ssr: false });
 
-const severityColors: Record<string, string> = {
+const severityColors: Record<string, BadgeProps["variant"]> = {
   critical: "danger",
   high: "danger",
   medium: "warning",
@@ -129,7 +128,7 @@ export default function HotspotDashboard() {
     severity: h.severity,
     hazard_count: h.hazard_count,
     risk_score: h.risk_score,
-    type: "hotspot",
+    type: "hotspot" as const,
   }));
 
   return (
@@ -142,12 +141,12 @@ export default function HotspotDashboard() {
             Grid-based hazard clustering and blackspot identification for proactive road safety
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <Button variant="outline" onClick={fetchHotspots} iconLeft={<RefreshCw className="w-4 h-4" }} disabled={loading}>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={fetchHotspots} iconLeft={<RefreshCw className="w-4 h-4" />} disabled={loading}>
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Refresh"}
           </Button>
-          <Button variant="outline" iconLeft={<Download className="w-4 h-4" }}>Export</Button>
-          <Button variant="outline" iconLeft={<Maximize className="w-4 h-4" }} onClick={() => setIsFullscreen(!isFullscreen)}>
+          <Button variant="outline" iconLeft={<Download className="w-4 h-4" />}>Export</Button>
+          <Button variant="outline" iconLeft={<Maximize className="w-4 h-4" />} onClick={() => setIsFullscreen(!isFullscreen)}>
             {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
           </Button>
         </div>
@@ -248,14 +247,17 @@ export default function HotspotDashboard() {
           segmentHotspots={segmentHotspots}
           statistics={statistics}
           mapView={mapView}
-          onHotspotClick={handleViewHotspot}
-          selectedHotspot={selectedHotspot}
+          onHotspotClick={(marker) => {
+            const hotspot = gridHotspots.find((entry) => entry.cell_id === marker.id);
+            if (hotspot) handleViewHotspot(hotspot);
+          }}
+          selectedHotspot={hotspotMarkers.find((marker) => marker.id === selectedHotspot?.cell_id) ?? null}
           className={cn("w-full h-[500px]", isFullscreen && "h-[calc(100vh-150px)]")}
         />
 
         {/* Map Controls */}
         <div className="absolute top-4 left-4 z-10 flex flex-col gap-2">
-          <Card variant="elevated" padding="xs">
+        <Card variant="elevated" padding="sm">
             <div className="flex items-center gap-1">
               <Button variant={mapView === "standard" ? "primary" : "ghost"} size="sm" onClick={() => setMapView("standard")}>
                 Standard
@@ -265,7 +267,7 @@ export default function HotspotDashboard() {
               </Button>
             </div>
           </Card>
-          <Card variant="elevated" padding="xs">
+        <Card variant="elevated" padding="sm">
             <div className="flex items-center gap-1">
               <Button variant={filters.view === "grid" ? "primary" : "ghost"} size="sm" onClick={() => handleFilterChange("view", "grid")}>
                 Grid View
@@ -348,7 +350,7 @@ export default function HotspotDashboard() {
                     ))}
                   </div>
                 </div>
-                <Button variant="primary" className="w-full mt-3" size="sm" iconLeft={<Target className="w-4 h-4" }>
+                <Button variant="primary" className="w-full mt-3" size="sm" iconLeft={<Target className="w-4 h-4" />}>
                   View on Map
                 </Button>
               </div>
@@ -365,7 +367,7 @@ export default function HotspotDashboard() {
               <Filter className="w-4 h-4 text-text-muted" />
               <span className="text-body-sm font-medium text-text-secondary">Filters:</span>
             </div>
-            <div className="flex items-center gap-2 border-l border-border pl-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:border-l sm:border-border sm:pl-4">
               <Input
                 type="number"
                 step="any"
@@ -399,7 +401,7 @@ export default function HotspotDashboard() {
                 className="w-28"
               />
             </div>
-            <div className="flex items-center gap-2 border-l border-border pl-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:border-l sm:border-border sm:pl-4">
               <Input
                 type="number"
                 placeholder="Grid Size (m)"
@@ -428,7 +430,7 @@ export default function HotspotDashboard() {
 
       {/* Detail Modal for Fullscreen */}
       {isFullscreen && selectedHotspot && (
-        <div className="fixed top-20 right-4 z-50 w-80 max-h-[60vh] overflow-y-auto">
+        <div className="fixed top-20 right-4 z-50 w-80 max-w-[calc(100%-2rem)] max-h-[60vh] overflow-y-auto">
           <Card variant="elevated" padding="md">
             <div className="flex items-center justify-between mb-3">
               <h4 className="font-medium text-text-primary">Hotspot Details</h4>
@@ -577,7 +579,8 @@ export default function HotspotDashboard() {
                 ))}
               </div>
             )}
-          </CardContent        </Card>
+          </CardContent>
+          </Card>
       </div>
 
       {/* Statistics & Top Hazard Types */}
@@ -606,7 +609,8 @@ export default function HotspotDashboard() {
                   </div>
                 ))}
               </div>
-            </CardContent          </Card>
+            </CardContent>
+          </Card>
 
           <Card variant="elevated" padding="lg">
             <CardHeader>
@@ -656,7 +660,8 @@ export default function HotspotDashboard() {
                   <p>No segment data available</p>
                 </div>
               )}
-            </CardContent          </Card>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>

@@ -25,7 +25,7 @@ interface SegmentHotspot {
   dominant_hazard_type: string;
   severity: string;
   risk_score: number;
-  geometry?: { coordinates: [number, number][] };
+  geometry?: { coordinates: number[][] };
   top_hazards: Array<{
     hazard_id: string;
     type: string;
@@ -158,7 +158,6 @@ function MostDangerousSegmentHighlight({ segment }: { segment: SegmentHotspot | 
         weight: 6,
         opacity: 1,
         dashArray: "5, 5",
-        dashOffset: 0,
       }}
     />
   );

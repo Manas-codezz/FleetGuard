@@ -5,7 +5,7 @@ import { InputHTMLAttributes, forwardRef } from "react";
 import { cn } from "@/lib/utils";
 import { Calendar, X } from "lucide-react";
 
-export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type"> {
+export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "onChange"> {
   label?: string;
   error?: string;
   helperText?: string;
@@ -20,7 +20,7 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
     const inputId = id || label?.toLowerCase().replace(/\s+/g, "-");
     const [isOpen, setIsOpen] = useState(false);
     const [selectedDate, setSelectedDate] = useState(value || "");
-    const inputRef = useRef<HTMLInputElement>(null);
+    const inputRef = useRef<HTMLInputElement | null>(null);
     const pickerRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -65,7 +65,11 @@ export const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(
         )}
         <div className="relative">
           <input
-            ref={(el) => { inputRef.current = el; if (ref) ref.current = el; }}
+            ref={(el) => {
+              inputRef.current = el;
+              if (typeof ref === "function") ref(el);
+              else if (ref) ref.current = el;
+            }}
             id={inputId}
             type={showTime ? "datetime-local" : "date"}
             className={cn(
