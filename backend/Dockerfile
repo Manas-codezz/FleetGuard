@@ -24,7 +24,14 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 # Copy and install dependencies
 COPY backend/requirements.txt ./
+# The default Compose stack runs inference on the CPU.
+ARG TARGETARCH
 RUN pip install --no-cache-dir --upgrade pip && \
+    if [ "$TARGETARCH" = "amd64" ]; then \
+        grep -E '^(torch|torchvision)==' requirements.txt > /tmp/pytorch-requirements.txt && \
+        pip install --no-cache-dir --no-deps --index-url https://download.pytorch.org/whl/cpu \
+            -r /tmp/pytorch-requirements.txt; \
+    fi && \
     pip install --no-cache-dir -r requirements.txt
 
 # Production stage
