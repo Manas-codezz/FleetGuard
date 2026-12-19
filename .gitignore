@@ -15,9 +15,16 @@ __pycache__/
 
 # Environment files
 .env
-.env.local
-.env.*.local
-.env.production
+.env.*
+!.env.example
+!.env.*.example
+
+# Local dependency and verification caches
+.npm-cache/
+.uv-cache/
+/.python-verification/
+.ruff_cache/
+.mypy_cache/
 
 # Build outputs
 .next/
@@ -70,6 +77,7 @@ ai-engine/models/*.onnx
 
 # Hardware
 hardware-bridge/gateway/serial_ports.json
+hardware-bridge/esp32/gateway_config.py
 
 # Docker
 .docker/
