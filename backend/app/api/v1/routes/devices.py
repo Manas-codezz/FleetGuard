@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from app.api.v1.routes.auth import get_current_active_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.device import DeviceRecord
+from app.models.gateway import GatewayCameraFrame
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.schemas.device import Device, DeviceCreate, DeviceListResponse, DeviceStatus, DeviceType, DeviceUpdate
@@ -136,6 +137,8 @@ async def update_device(
         await validate_pairing(db, user, request.vehicle_id, existing.device_type)
     row, live_status = await read_owned_device(db, user, device_id, lock=True)
     if "vehicle_id" in request.model_fields_set and request.vehicle_id != row.vehicle_id:
+        if row.device_type == DeviceType.ESP32_CAM.value:
+            await db.execute(delete(GatewayCameraFrame).where(GatewayCameraFrame.device_id == row.id))
         row.vehicle_id = request.vehicle_id
         row.status = live_status = DeviceStatus.OFFLINE.value
         row.last_heartbeat_at = None

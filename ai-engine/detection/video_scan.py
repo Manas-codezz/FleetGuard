@@ -17,6 +17,24 @@ class SampledFrame:
     objects: list[HazardClassification]
 
 
+def classify_frame(frame, timestamp, detector, classifier) -> SampledFrame:
+    started = perf_counter()
+    result = detector.detect(frame)
+    height, width = frame.shape[:2]
+    objects = []
+    for item in result.detections:
+        left, top, right, bottom = item.bbox_xyxy
+        objects.append(classifier.classify(
+            class_id=item.class_id,
+            class_name=item.class_name,
+            confidence=item.confidence,
+            bbox_normalized=(left / width, top / height, (right - left) / width, (bottom - top) / height),
+            image_shape=(height, width),
+            vehicle_speed_kph=0,
+        ))
+    return SampledFrame(timestamp, (perf_counter() - started) * 1000, objects)
+
+
 def scan_video(
     path: Path, weights: Path, confidence: float, iou: float
 ) -> list[SampledFrame]:
@@ -36,22 +54,7 @@ def scan_video(
         stride = max(1, min(60, round(source.config.fps or 1)))
         samples = []
         for frame in islice(iter(source.read, None), 0, 20 * stride, stride):
-            started = perf_counter()
-            # Ultralytics preprocesses raw BGR frames and returns original-frame boxes.
-            result = detector.detect(frame.frame)
-            height, width = frame.frame.shape[:2]
-            objects = []
-            for item in result.detections:
-                left, top, right, bottom = item.bbox_xyxy
-                objects.append(classifier.classify(
-                    class_id=item.class_id,
-                    class_name=item.class_name,
-                    confidence=item.confidence,
-                    bbox_normalized=(left / width, top / height, (right - left) / width, (bottom - top) / height),
-                    image_shape=(height, width),
-                    vehicle_speed_kph=0,
-                ))
-            samples.append(SampledFrame(frame.timestamp, (perf_counter() - started) * 1000, objects))
+            samples.append(classify_frame(frame.frame, frame.timestamp, detector, classifier))
         if not samples:
             raise ValueError("No frames could be decoded from the video")
         return samples

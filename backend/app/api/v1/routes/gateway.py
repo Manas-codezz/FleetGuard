@@ -22,6 +22,7 @@ from app.services.gateway_service import NODE_TYPES, handle_radio_event, pending
 
 router = APIRouter()
 gateway_bearer = HTTPBearer(auto_error=False, scheme_name="GatewayToken")
+CAMERA_TYPE = DeviceType.ESP32_CAM.value
 
 
 @router.put("/{gateway_id}/credentials", response_model=GatewayKey)
@@ -37,10 +38,11 @@ async def provision_gateway(
         raise HTTPException(422, "Assign each device a single radio address")
     nodes = (await db.scalars(select(DeviceRecord).join(Vehicle, Vehicle.id == DeviceRecord.vehicle_id).where(
         DeviceRecord.id.in_(node_ids), DeviceRecord.owner_id == user.id,
-        Vehicle.owner_id == user.id, Vehicle.status == "active", DeviceRecord.device_type.in_(NODE_TYPES),
+        Vehicle.owner_id == user.id, Vehicle.status == "active", DeviceRecord.device_type.in_(NODE_TYPES | {CAMERA_TYPE}),
     ))).all()
-    if len(nodes) != len(node_ids) or len({node.vehicle_id for node in nodes}) != len(nodes):
-        raise HTTPException(422, "Enroll owned radios paired to distinct active vehicles")
+    radios = [node for node in nodes if node.device_type in NODE_TYPES]
+    if len(nodes) != len(node_ids) or len({node.vehicle_id for node in radios}) != len(radios):
+        raise HTTPException(422, "Enroll owned paired cameras or radios with distinct active vehicles")
     key = token_urlsafe(32)
     values = {"token_hash": token_hash(key), "nodes": {mac: str(node) for mac, node in request.nodes.items()}}
     await db.execute(insert(GatewayCredential).values(id=gateway_id, **values).on_conflict_do_update(
@@ -53,17 +55,26 @@ async def authenticate_gateway(
     bearer: HTTPAuthorizationCredentials | None = Depends(gateway_bearer),
     db: AsyncSession = Depends(get_db),
 ) -> tuple[GatewayCredential, DeviceRecord]:
+    return await resolve_gateway(bearer, db, lock=True)
+
+
+async def resolve_gateway(
+    bearer: HTTPAuthorizationCredentials | None, db: AsyncSession, *, lock: bool = False,
+) -> tuple[GatewayCredential, DeviceRecord]:
     if bearer is None or len(bearer.credentials) > 128:
         raise HTTPException(401, "Gateway credentials required", headers={"WWW-Authenticate": "Bearer"})
-    pair = (await db.execute(
+    query = (
         select(GatewayCredential, DeviceRecord)
         .join(DeviceRecord, DeviceRecord.id == GatewayCredential.id)
         .join(User, User.id == DeviceRecord.owner_id)
         .where(
             GatewayCredential.token_hash == token_hash(bearer.credentials), User.is_active.is_(True),
             DeviceRecord.device_type == DeviceType.GATEWAY.value, DeviceRecord.status.not_in(PAUSED_STATUSES),
-        ).with_for_update(of=GatewayCredential)
-    )).one_or_none()
+        )
+    )
+    if lock:
+        query = query.with_for_update(of=GatewayCredential)
+    pair = (await db.execute(query)).one_or_none()
     if pair is None:
         raise HTTPException(401, "Invalid gateway credentials", headers={"WWW-Authenticate": "Bearer"})
     return pair

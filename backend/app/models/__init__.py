@@ -17,7 +17,7 @@ from app.models.risk import RiskAssessmentRecord
 from app.models.v2v import V2VMessageRecord
 from app.models.device import DeviceRecord
 from app.models.driver_message import DriverTextMessage
-from app.models.gateway import GatewayCredential, GatewayDelivery, GatewayEventRecord
+from app.models.gateway import GatewayCameraFrame, GatewayCredential, GatewayDelivery, GatewayEventRecord
 
 __all__ = [
     "User",

@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, Index, String
+from sqlalchemy import DateTime, ForeignKey, Index, LargeBinary, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +30,20 @@ class GatewayEventRecord(Base):
     result: Mapped[dict] = mapped_column(JSONB)
 
     __table_args__ = (Index("ix_gateway_event_latest", "gateway_id", "device_id", "recorded_at"),)
+
+
+class GatewayCameraFrame(Base):
+    __tablename__ = "gateway_camera_frames"
+
+    device_id: Mapped[UUID] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
+    vehicle_id: Mapped[UUID] = mapped_column(ForeignKey("vehicles.id", ondelete="CASCADE"))
+    capture_id: Mapped[UUID]
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    jpeg: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    analysis_status: Mapped[str] = mapped_column(String(20))
+    last_analysis_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_detection_id: Mapped[UUID | None] = mapped_column(ForeignKey("ai_detections.id", ondelete="SET NULL"))
 
 
 class GatewayDelivery(Base):

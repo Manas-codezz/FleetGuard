@@ -22,6 +22,7 @@ from app.api.v1.routes import (
     devices,
     driver_messages,
     gateway,
+    gateway_camera,
     simulation,
     hotspots,
 )
@@ -43,5 +44,6 @@ api_router.include_router(v2v.router, prefix="/v2v", tags=["V2V Communication"])
 api_router.include_router(driver_messages.router, prefix="/driver-messages", tags=["Driver Text"])
 api_router.include_router(devices.router, prefix="/devices", tags=["Device Management"])
 api_router.include_router(gateway.router, prefix="/gateway", tags=["Gateway"])
+api_router.include_router(gateway_camera.router, prefix="/gateway", tags=["Gateway Camera"])
 api_router.include_router(simulation.router, prefix="/simulation", tags=["Simulation"])
 api_router.include_router(hotspots.router, prefix="/hotspots", tags=["Hotspots"])
