@@ -13,21 +13,10 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy import text
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
-
-# Import all models to register them with Base.metadata
-from app.models import (  # noqa: F401
-    User,
-    Vehicle,
-    VehicleTelemetry,
-    RoadSegment,
-    AIDetection,
-    HazardEvent,
-)
-
 
 class Base(DeclarativeBase):
     """Base class for all database models."""
@@ -42,7 +31,6 @@ engine: AsyncEngine = create_async_engine(
     max_overflow=settings.DATABASE_MAX_OVERFLOW,
     pool_timeout=settings.DATABASE_POOL_TIMEOUT,
     pool_pre_ping=True,
-    poolclass=NullPool if settings.ENVIRONMENT == "testing" else None,
 )
 
 # Create async session factory
@@ -97,6 +85,8 @@ async def get_db_context() -> AsyncGenerator[AsyncSession, None]:
 
 async def init_db() -> None:
     """Initialize database - create all tables."""
+    import app.models  # noqa: F401
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
@@ -111,7 +101,7 @@ async def check_db_connection() -> bool:
     """Check if database is accessible."""
     try:
         async with engine.begin() as conn:
-            await conn.execute("SELECT 1")
+            await conn.execute(text("SELECT 1"))
         return True
     except Exception:
         return False

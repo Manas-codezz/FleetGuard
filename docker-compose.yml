@@ -1,8 +1,6 @@
 # ROADGUARD 360 - Docker Compose for Local Development
 # Usage: docker-compose up -d
 
-version: '3.8'
-
 services:
   # PostgreSQL Database
   db:
@@ -14,7 +12,6 @@ services:
       POSTGRES_DB: roadguard
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/init:/docker-entrypoint-initdb.d
     ports:
       - "5432:5432"
     healthcheck:
@@ -52,13 +49,10 @@ services:
       - ENVIRONMENT=development
       - DATABASE_URL=postgresql+asyncpg://roadguard:roadguard@db:5432/roadguard
       - REDIS_URL=redis://redis:6379/0
-      - CORS_ORIGINS=http://localhost:3000,http://localhost:3001
-      - PYTHONPATH=/app:/app/ai-engine
     volumes:
       - ./backend:/app/backend
-      - ./ai-engine:/app/ai-engine
-      - /app/backend/__pycache__
-      - /app/ai-engine/__pycache__
+      - ./database:/app/database:ro
+      - ./ai-engine:/app/ai_engine:ro
     ports:
       - "8000:8000"
     depends_on:
@@ -68,7 +62,7 @@ services:
         condition: service_healthy
     networks:
       - roadguard-network
-    command: uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: ["sh", "-c", "alembic -c backend/alembic.ini upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/backend"]
     working_dir: /app
 
   # Frontend (Next.js)
@@ -76,6 +70,7 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      target: development
     container_name: roadguard-frontend
     environment:
       - NEXT_PUBLIC_API_URL=http://localhost:8000
@@ -90,7 +85,6 @@ services:
       - backend
     networks:
       - roadguard-network
-    command: npm run dev
 
   # pgAdmin (Database Admin UI) - Optional
   pgadmin:

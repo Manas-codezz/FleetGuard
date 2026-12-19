@@ -9,11 +9,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
-from app.core.database import init_db, close_db, check_db_connection
+from app.core.database import close_db, check_db_connection
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestLoggingMiddleware, SecurityHeadersMiddleware
 from app.api.v1.router import api_router
@@ -29,23 +30,14 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("application_starting", version=settings.APP_VERSION, environment=settings.ENVIRONMENT)
 
-    # Initialize database
-    try:
-        await init_db()
-        logger.info("database_initialized")
-    except Exception as e:
-        logger.error("database_initialization_failed", error=str(e), exc_info=True)
-        raise
-
     # Log startup complete
     logger.info("application_started")
 
-    yield
-
-    # Shutdown
-    logger.info("application_shutting_down")
-    await close_db()
-    logger.info("application_shutdown_complete")
+    try:
+        yield
+    finally:
+        await close_db()
+        logger.info("application_shutdown_complete")
 
 
 def create_app() -> FastAPI:
@@ -85,6 +77,7 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(
             status_code=exc.status_code,
+            headers=exc.headers,
             content={
                 "success": False,
                 "error": {
@@ -108,7 +101,7 @@ def create_app() -> FastAPI:
                 "error": {
                     "code": "VALIDATION_ERROR",
                     "message": "Request validation failed",
-                    "details": exc.errors(),
+                    "details": jsonable_encoder(exc.errors(), custom_encoder={ValueError: str}),
                 },
             },
         )
@@ -154,10 +147,10 @@ def create_app() -> FastAPI:
             "configuration": True,
         }
         all_ready = all(checks.values())
-        return {
-            "ready": all_ready,
-            "checks": checks,
-        }
+        return JSONResponse(
+            status_code=200 if all_ready else 503,
+            content={"ready": all_ready, "checks": checks},
+        )
 
     # Root endpoint
     @app.get("/", tags=["Root"])

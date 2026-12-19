@@ -19,6 +19,7 @@ redis==5.0.1
 # Authentication & Security
 python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
 python-multipart==0.0.6
 
 # Validation
@@ -64,7 +65,7 @@ ipdb==0.13.13
 
 # AI/ML (Build 3)
 ultralytics==8.2.0
-opencv-python==4.9.0
+opencv-python==4.9.0.80
 numpy==1.26.0
 torch==2.3.0
 torchvision==0.18.0

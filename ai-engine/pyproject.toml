@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "ultralytics==8.2.0",
-    "opencv-python==4.9.0",
+    "opencv-python==4.9.0.80",
     "numpy==1.26.0",
     "torch==2.3.0",
     "torchvision==0.18.0",
@@ -29,9 +29,11 @@ dev = [
     "isort==5.13.0",
 ]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["ai_engine*"]
+[tool.setuptools]
+packages = ["ai_engine", "ai_engine.detection", "ai_engine.evaluation", "ai_engine.models", "ai_engine.preprocessing"]
+
+[tool.setuptools.package-dir]
+ai_engine = "."
 
 [tool.ruff]
 target-version = "py311"

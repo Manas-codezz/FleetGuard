@@ -16,9 +16,7 @@ from app.core.config import settings
 from app.core.database import Base
 
 # Import all models to register them
-from app.models.user import User
-from app.models.vehicle import Vehicle
-from app.models.telemetry import VehicleTelemetry
+import app.models  # noqa: F401
 
 # this is the Alembic Config object
 config = context.config

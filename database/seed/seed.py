@@ -20,7 +20,6 @@ import os
 sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', 'backend'))
 
 from app.core.config import settings
-from app.core.database import Base
 from app.models.user import User
 from app.models.vehicle import Vehicle
 from app.models.road import RoadSegment
@@ -30,11 +29,9 @@ from app.core.security import get_password_hash
 async def seed_database():
     """Seed the database with initial data."""
     # Create engine
-    engine = create_async_engine(settings.DATABASE_URL, echo=True)
-
-    # Create all tables
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    if settings.ENVIRONMENT != "development":
+        raise RuntimeError("Demo fixtures are only available in development")
+    engine = create_async_engine(settings.DATABASE_URL)
 
     # Create session
     async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -44,7 +41,7 @@ async def seed_database():
         users = [
             User(
                 id=uuid.UUID('11111111-1111-1111-1111-111111111111'),
-                email='driver@roadguard.local',
+                email='driver@roadguard.example.com',
                 password_hash=get_password_hash('driver123'),
                 full_name='Demo Driver',
                 role='driver',
@@ -52,7 +49,7 @@ async def seed_database():
             ),
             User(
                 id=uuid.UUID('22222222-2222-2222-2222-222222222222'),
-                email='authority@roadguard.local',
+                email='authority@roadguard.example.com',
                 password_hash=get_password_hash('authority123'),
                 full_name='Road Authority',
                 role='authority',
@@ -60,7 +57,7 @@ async def seed_database():
             ),
             User(
                 id=uuid.UUID('33333333-3333-3333-3333-333333333333'),
-                email='admin@roadguard.local',
+                email='admin@roadguard.example.com',
                 password_hash=get_password_hash('admin123'),
                 full_name='System Admin',
                 role='admin',
@@ -69,7 +66,9 @@ async def seed_database():
         ]
 
         for user in users:
-            session.add(user)
+            if await session.get(User, user.id) is None:
+                session.add(user)
+        await session.flush()
 
         # Create demo vehicles
         vehicles = [
@@ -151,7 +150,8 @@ async def seed_database():
         ]
 
         for vehicle in vehicles:
-            session.add(vehicle)
+            if await session.get(Vehicle, vehicle.id) is None:
+                session.add(vehicle)
 
         # Create road segments with curvature data
         road_segments = [
@@ -195,7 +195,7 @@ async def seed_database():
                     ]
                 },
                 surface_type='asphalt',
-                metadata={"description": "Main highway with sharp curves at km 12 and km 18"},
+                extra_metadata={"description": "Main highway with sharp curves at km 12 and km 18"},
             ),
             RoadSegment(
                 id=uuid.UUID('22222222-2222-2222-2222-222222222222'),
@@ -236,7 +236,7 @@ async def seed_database():
                     ]
                 },
                 surface_type='asphalt',
-                metadata={"description": "Southbound highway with curves"},
+                extra_metadata={"description": "Southbound highway with curves"},
             ),
             # Arterial road with school zone
             RoadSegment(
@@ -270,7 +270,7 @@ async def seed_database():
                     ]
                 },
                 surface_type='asphalt',
-                metadata={"description": "Urban arterial with school zone at km 1.5"},
+                extra_metadata={"description": "Urban arterial with school zone at km 1.5"},
             ),
             # Rural road with sharp curves
             RoadSegment(
@@ -319,7 +319,7 @@ async def seed_database():
                     ]
                 },
                 surface_type='asphalt',
-                metadata={"description": "Mountain pass with multiple hairpin turns"},
+                extra_metadata={"description": "Mountain pass with multiple hairpin turns"},
             ),
             # Local road
             RoadSegment(
@@ -344,7 +344,7 @@ async def seed_database():
                     "sharp_curves": []
                 },
                 surface_type='asphalt',
-                metadata={"description": "Residential local road"},
+                extra_metadata={"description": "Residential local road"},
             ),
             # Collector road
             RoadSegment(
@@ -378,12 +378,13 @@ async def seed_database():
                     ]
                 },
                 surface_type='asphalt',
-                metadata={"description": "Collector road connecting residential to arterial"},
+                extra_metadata={"description": "Collector road connecting residential to arterial"},
             ),
         ]
 
         for segment in road_segments:
-            session.add(segment)
+            if await session.get(RoadSegment, segment.id) is None:
+                session.add(segment)
 
         await session.commit()
         print("Database seeded successfully!")
