@@ -5,6 +5,7 @@ import Image from "next/image";
 import { ChevronRight, Package, Plus, Radio, Route, Search, Settings, Truck } from "lucide-react";
 import { AddTruckDialog, TruckDetailsDialog } from "@/components/dashboard/FleetTruckDialogs";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
+import { DemoBanner, useDemoWorkspace } from "@/components/dashboard/DemoWorkspace";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { WorkspaceHeader } from "@/components/dashboard/WorkspaceHeader";
 import { WorkspaceStat } from "@/components/dashboard/WorkspaceStat";
@@ -35,6 +36,7 @@ export default function FleetRegistryPage() {
 
 function FleetRegistry({ signedIn }: { signedIn: boolean }) {
   const { tr, language } = useWorkspace();
+  const { snapshot, selectTruck } = useDemoWorkspace();
   const [fleet, setFleet] = useState<FleetLoad>("loading");
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
@@ -81,6 +83,7 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
         "View the trucks you own, their payload capacities and current assignments.",
         "अपने ट्रक, उनकी भार क्षमता और निर्धारित मार्ग देखें।",
       ]} />
+      {!signedIn && <DemoBanner />}
       <section className="fleet-hero relative overflow-hidden rounded-2xl border border-primary/25 px-5 py-6 sm:p-7">
         <Image src="/fleet-truck.svg" alt="" aria-hidden width={410} height={195} priority
           className="pointer-events-none absolute bottom-0 right-0 hidden h-full w-[45%] object-contain object-right md:block" />
@@ -181,7 +184,7 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
                     </Badge>
                     <Button type="button" variant="secondary" className="h-11 w-11 rounded-xl p-0"
                       aria-label={tr("View truck", "ट्रक देखें") + " " + truck.registration}
-                      title={tr("Truck details", "ट्रक का विवरण")} onClick={() => setDialog(truck)}>
+                      title={tr("Truck details", "ट्रक का विवरण")} onClick={() => { if (!signedIn) selectTruck(truck.id); setDialog(truck); }}>
                       <ChevronRight size={17} aria-hidden />
                     </Button>
                   </li>
@@ -221,6 +224,9 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
               <div key={label} className="min-w-0"><dt className="text-text-secondary">{label}</dt><dd className="break-words">{value}</dd></div>
             ))}
           </dl>
+          <p className="mt-4 text-sm text-text-secondary">
+            {tr("Simulated speed", "सिमुलेटेड गति")} · {snapshot.readings.find(({ truck }) => truck.id === demoTruck.id)?.speed} km/h
+          </p>
         </WorkspaceDialog>
       )}
       {!demoTruck && dialog && typeof dialog === "object" && <TruckDetailsDialog truck={dialog} onClose={() => setDialog(null)} />}

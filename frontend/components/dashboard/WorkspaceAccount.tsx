@@ -10,7 +10,7 @@ export function useWorkspaceToken() {
   return useSyncExternalStore(subscribeToSession, getSessionToken, () => null);
 }
 
-export function WorkspaceAccount() {
+export function WorkspaceAccount({ allowRegistration = false }: { allowRegistration?: boolean } = {}) {
   const { tr } = useWorkspace();
   const formId = useId();
   const token = useWorkspaceToken();
@@ -20,6 +20,7 @@ export function WorkspaceAccount() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [profileFailed, setProfileFailed] = useState(false);
+  const [register, setRegister] = useState(false);
 
   useEffect(() => setReady(true), []);
 
@@ -42,10 +43,15 @@ export function WorkspaceAccount() {
     setError("");
     setPending(true);
     try {
-      await apiClient.signIn(String(form.get("email")).trim(), String(form.get("password")));
+      const email = String(form.get("email")).trim();
+      const password = String(form.get("password"));
+      if (register) await apiClient.registerDriver(email, password);
+      await apiClient.signIn(email, password);
     } catch (failure) {
       const status = (failure as { response?: { status?: number } })?.response?.status;
-      setError(status === 401
+      setError(register && status === 409
+        ? tr("This email is already registered. Use your existing account.", "यह ईमेल पहले से पंजीकृत है। अपना मौजूदा खाता इस्तेमाल करें।")
+        : register ? tr("Could not create your driver account.", "चालक खाता नहीं बन सका।") : status === 401
         ? tr("Check your email and password.", "अपना ईमेल और पासवर्ड जाँचें।")
         : tr("Sign-in failed. Try again.", "साइन इन विफल रहा। फिर कोशिश करें।"));
     } finally {
@@ -90,8 +96,16 @@ export function WorkspaceAccount() {
       ) : (
         <form method="post" onSubmit={signIn} className="grid gap-4">
           <Input id={formId + "-email"} label={tr("Email", "ईमेल")} name="email" type="email" autoComplete="username" disabled={!ready} required />
-          <Input id={formId + "-password"} label={tr("Password", "पासवर्ड")} name="password" type="password" autoComplete="current-password" disabled={!ready} required />
-          <Button className="justify-self-start" type="submit" disabled={!ready} loading={pending}>{tr("Sign in", "साइन इन करें")}</Button>
+          <Input id={formId + "-password"} label={tr("Password", "पासवर्ड")} name="password" type="password"
+            autoComplete={register ? "new-password" : "current-password"} minLength={register ? 8 : undefined} disabled={!ready} required />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={!ready} loading={pending}>
+              {register ? tr("Create driver account", "चालक खाता बनाएँ") : tr("Sign in", "साइन इन करें")}
+            </Button>
+            {allowRegistration && <Button type="button" variant="ghost" disabled={pending} onClick={() => { setRegister(!register); setError(""); }}>
+              {register ? tr("Use existing account", "मौजूदा खाता इस्तेमाल करें") : tr("Create an account", "खाता बनाएँ")}
+            </Button>}
+          </div>
         </form>
       )}
       {error && <p role="alert" className="text-sm text-danger-light">{error}</p>}

@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { BrandMark } from "@/components/layout/BrandMark";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
+import { DemoWorkspace } from "@/components/dashboard/DemoWorkspace";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { useWorkspace, WorkspacePreferences } from "@/components/dashboard/workspacePreferences";
 import { cn } from "@/lib/utils";
@@ -54,7 +55,7 @@ const tools = [
 const helpControl = "min-h-11 rounded-[20px] border border-border bg-transparent px-3.5 py-0 text-sm text-text-primary hover:bg-background-elevated";
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  return <WorkspacePreferences><WorkspaceChrome>{children}</WorkspaceChrome></WorkspacePreferences>;
+  return <WorkspacePreferences><DemoWorkspace><WorkspaceChrome>{children}</WorkspaceChrome></DemoWorkspace></WorkspacePreferences>;
 }
 
 function WorkspaceChrome({ children }: { children: ReactNode }) {

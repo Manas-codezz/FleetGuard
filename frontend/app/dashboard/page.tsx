@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Gauge, MessageSquare, RefreshCw, ShieldAlert, TriangleAlert, Truck } from "lucide-react";
 import { DashboardTrend } from "@/components/dashboard/DashboardTrend";
-import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
-import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
+import { useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
+import { DemoBanner, useDemoWorkspace } from "@/components/dashboard/DemoWorkspace";
 import { WorkspaceHeader } from "@/components/dashboard/WorkspaceHeader";
 import { WorkspaceStat } from "@/components/dashboard/WorkspaceStat";
 import { useWorkspace } from "@/components/dashboard/workspacePreferences";
@@ -51,18 +51,9 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
   const { tr, language } = useWorkspace();
   const [days, setDays] = useState<DashboardRange>(7);
   const [refreshedAt, setRefreshedAt] = useState(Date.now);
-  const [signIn, setSignIn] = useState(false);
-  const [paused, setPaused] = useState(false);
-  const [demoTick, setDemoTick] = useState(0);
-  useEffect(() => {
-    if (signedIn || paused) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) setDemoTick((tick) => tick + 1);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [signedIn, paused]);
+  const { snapshot } = useDemoWorkspace();
   const range = useMemo(() => dashboardWindow(days, refreshedAt), [days, refreshedAt]);
-  const demo = signedIn ? null : demoDashboard(range.days, demoTick);
+  const demo = signedIn ? null : demoDashboard(range.days, snapshot);
   const fleet = useDashboardResource(signedIn ? readRegisteredTrucks : null, refreshedAt);
   const hazards = useDashboardResource(signedIn ? readOpenHazardCount : null, refreshedAt);
   const trucks = fleet.value;
@@ -109,24 +100,11 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
         "बेड़े की गतिविधि, सड़क जोखिम और वाहन संदेश देखें।",
       ]} />
 
-      {demo && (
-        <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="warning">{tr("Demo data", "डेमो डेटा")}</Badge>
-            <p className="text-sm text-text-secondary">{tr("Eight fictional trucks with simulated activity.", "आठ काल्पनिक ट्रकों की सिमुलेटेड गतिविधि।")}</p>
-          </div>
-          <div className="flex gap-2">
-            <Button type="button" variant="ghost" onClick={() => setPaused((value) => !value)}>
-              {paused ? tr("Resume demo", "डेमो फिर चलाएँ") : tr("Pause demo", "डेमो रोकें")}
-            </Button>
-            <Button type="button" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
-          </div>
-        </Card>
-      )}
+      {demo && <DemoBanner />}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-text-secondary">
-          {demo ? (paused ? tr("Demo paused", "डेमो रुका हुआ है") : tr("Demo snapshot · refreshes every 5 seconds", "डेमो स्थिति · हर 5 सेकंड में अपडेट"))
+          {demo ? tr("Simulated fleet activity", "सिमुलेटेड बेड़े की गतिविधि")
             : tr("Fleet snapshot and saved activity · may include simulation data", "बेड़े की स्थिति और सहेजी गई गतिविधि · सिमुलेशन डेटा शामिल हो सकता है")}
         </p>
         <div className="flex max-w-full items-center gap-2">
@@ -203,11 +181,6 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
         </div>
       </Card>
 
-      {signIn && (
-        <WorkspaceDialog title={tr("Sign in", "साइन इन करें")} closeLabel={tr("Close", "बंद करें")} onClose={() => setSignIn(false)}>
-          <WorkspaceAccount />
-        </WorkspaceDialog>
-      )}
     </div>
   );
 }
