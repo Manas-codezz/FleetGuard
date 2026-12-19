@@ -1,468 +1,260 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { SimulationControls } from "@/components/dashboard/SimulationControls";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import {
-  Brain,
-  AlertTriangle,
-  TrendingUp,
-  TrendingDown,
-  Gauge,
-  Shield,
-  RefreshCw,
-  Filter,
-  Download,
-  ExternalLink,
-  ChevronLeft,
-  ChevronRight,
-  Activity,
-  Zap,
-  Eye,
-  BarChart3,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { useState } from "react";
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer as RC, PieChart, Pie, Cell, BarChart, Bar } from "recharts";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { simulationErrorMessage, useSimulation } from "@/hooks/useSimulation";
+import { apiClient } from "@/services/api";
+import type { SavedRiskAssessment, SimulationRiskAssessment } from "@/types";
 
-const riskAssessments = [
-  { id: "RA-001", vehicle: "RG-001", segment: "HWY-101-A", location: "km 12.3", score: 23, level: "safe", factors: { geometry: 15, weather: 20, traffic: 10, hazards: 5, history: 10, v2v: 5 }, trend: -5, compliance: "Compliant" },
-  { id: "RA-002", vehicle: "RG-002", segment: "HWY-101-B", location: "km 8.7", score: 45, level: "caution", factors: { geometry: 30, weather: 25, traffic: 40, hazards: 35, history: 20, v2v: 15 }, trend: 12, compliance: "Compliant" },
-  { id: "RA-003", vehicle: "RG-003", segment: "HWY-101-A", location: "km 45.2", score: 87, level: "danger", factors: { geometry: 40, weather: 30, traffic: 20, hazards: 90, history: 30, v2v: 80 }, trend: 35, compliance: "Non-compliant" },
-  { id: "RA-004", vehicle: "RG-004", segment: "HWY-101-C", location: "km 3.1", score: 62, level: "warning", factors: { geometry: 35, weather: 15, traffic: 50, hazards: 40, history: 25, v2v: 30 }, trend: -8, compliance: "Non-compliant" },
-  { id: "RA-005", vehicle: "RG-005", segment: "HWY-101-B", location: "km 15.4", score: 18, level: "safe", factors: { geometry: 10, weather: 10, traffic: 15, hazards: 5, history: 5, v2v: 5 }, trend: -3, compliance: "Compliant" },
-  { id: "RA-006", vehicle: "RG-006", segment: "HWY-101-C", location: "km 22.8", score: 71, level: "warning", factors: { geometry: 45, weather: 35, traffic: 30, hazards: 60, history: 40, v2v: 25 }, trend: 15, compliance: "Non-compliant" },
-  { id: "RA-007", vehicle: "RG-007", segment: "HWY-101-A", location: "km 33.1", score: 34, level: "caution", factors: { geometry: 20, weather: 15, traffic: 25, hazards: 10, history: 15, v2v: 10 }, trend: 2, compliance: "Compliant" },
-  { id: "RA-008", vehicle: "RG-008", segment: "HWY-101-B", location: "km 5.6", score: 55, level: "warning", factors: { geometry: 25, weather: 20, traffic: 45, hazards: 30, history: 20, v2v: 20 }, trend: 8, compliance: "Non-compliant" },
-];
+const levelVariants = { safe: "success", caution: "info", warning: "warning", danger: "danger" } as const;
+const factorLabels = { speed: "Current speed", speed_violations: "Recent speed violations", hazard: "Nearby camera hazards", v2v: "Received V2V hazards" };
+const alertLabels = { speeding: "Speeding", camera_hazard: "Camera hazard nearby", v2v_hazard: "V2V hazard received" };
 
-const severityColors: Record<string, string> = {
-  safe: "success",
-  caution: "info",
-  warning: "warning",
-  danger: "danger",
-};
+function RiskHistory({ assessment }: { assessment: SavedRiskAssessment }) {
+  const { id, vehicle_id, vehicle, nearby_camera_hazards, nearby_v2v_hazards } = assessment;
+  const [history, setHistory] = useState<SavedRiskAssessment[]>();
+  const [alerts, setAlerts] = useState<SavedRiskAssessment[]>([]);
+  const [error, setError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+  const [, setExpiryCheck] = useState(0);
 
-const factorLabels = {
-  geometry: "Road Geometry",
-  weather: "Weather",
-  traffic: "Traffic",
-  hazards: "Active Hazards",
-  history: "History",
-  v2v: "V2V Alerts",
-};
+  useEffect(() => {
+    let current = true;
+    Promise.all([
+      apiClient.getRiskHistory(vehicle_id, { limit: 25 }),
+      apiClient.getRiskHistory(vehicle_id, { limit: 15, alertsOnly: true }),
+    ]).then(([readings, raisedAlerts]) => {
+      if (!current) return;
+      setHistory(readings);
+      setAlerts(raisedAlerts);
+      setError("");
+    }).catch((failure) => {
+      if (current) setError(simulationErrorMessage(failure));
+    });
+    return () => { current = false; };
+  }, [id, vehicle_id, retryCount]);
 
-export default function RiskAssessment() {
-  const [filter, setFilter] = useState<string>("all");
-  const [search, setSearch] = useState("");
-  const [selectedVehicle, setSelectedVehicle] = useState<typeof riskAssessments[0] | null>(riskAssessments[2]);
-  const [page, setPage] = useState(1);
-  const pageSize = 5;
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setRetryCount((count) => count + 1), 3000);
+    return () => clearTimeout(timer);
+  }, [error, retryCount]);
 
-  const filtered = riskAssessments
-    .filter((r) => filter === "all" || r.level === filter)
-    .filter((r) => r.vehicle.toLowerCase().includes(search.toLowerCase()) || r.segment.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => b.score - a.score);
-
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const totalPages = Math.ceil(filtered.length / pageSize);
-
-  const avgScore = Math.round(riskAssessments.reduce((sum, r) => sum + r.score, 0) / riskAssessments.length);
-  const distribution = {
-    safe: riskAssessments.filter((r) => r.level === "safe").length,
-    caution: riskAssessments.filter((r) => r.level === "caution").length,
-    warning: riskAssessments.filter((r) => r.level === "warning").length,
-    danger: riskAssessments.filter((r) => r.level === "danger").length,
-  };
-
-  const trendData = [
-    { time: "00:00", avg: 42 },
-    { time: "03:00", avg: 38 },
-    { time: "06:00", avg: 35 },
-    { time: "09:00", avg: 48 },
-    { time: "12:00", avg: 52 },
-    { time: "15:00", avg: 55 },
-    { time: "18:00", avg: 58 },
-    { time: "21:00", avg: 45 },
-  ];
-
-  const factorAvg = Object.keys(factorLabels).map((key) => ({
-    factor: factorLabels[key as keyof typeof factorLabels],
-    value: Math.round(riskAssessments.reduce((sum, r) => sum + r.factors[key as keyof typeof r.factors], 0) / riskAssessments.length),
-  }));
+  const now = Date.now();
+  const applicableAlerts = alerts.filter(({ alert }) => {
+    if (!alert || Date.parse(alert.expires_at) <= now) return false;
+    if (alert.kind === "speeding") return vehicle.speed_kph > vehicle.advisory.recommended_speed_kph;
+    const hazards = alert.kind === "v2v_hazard" ? nearby_v2v_hazards : nearby_camera_hazards;
+    return hazards.some((hazard) => hazard.id === alert.hazard_id);
+  });
+  const live = applicableAlerts.find(({ alert }) => alert?.kind === "v2v_hazard")
+    ?? applicableAlerts.find(({ alert }) => alert?.kind === "camera_hazard")
+    ?? applicableAlerts[0];
+  const liveExpiry = live?.alert?.expires_at;
+  useEffect(() => {
+    if (!liveExpiry) return;
+    const timer = setTimeout(() => setExpiryCheck((count) => count + 1), Math.max(0, Date.parse(liveExpiry) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [liveExpiry]);
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-display-md font-bold text-text-primary">Risk Assessment</h1>
-          <p className="text-body-lg text-text-secondary mt-1">
-            Unified risk scoring across geometry, weather, traffic, hazards & V2V intelligence
-          </p>
+      {live?.alert && (
+        <div key={live.id} role="alert" className="rounded-xl border border-warning/30 bg-warning/10 p-4">
+          <p className="font-semibold text-text-primary">{alertLabels[live.alert.kind]}</p>
+          <p className="mt-1 text-body-sm text-text-secondary">{live.alert.message}</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Button variant="outline" iconLeft={<RefreshCw className="w-4 h-4" />}>Refresh</Button>
-          <Button variant="outline" iconLeft={<Download className="w-4 h-4" />}>Export</Button>
-        </div>
-      </div>
-
-      {/* Summary Stats */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Brain className="w-5 h-5 text-primary-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">{avgScore}</div>
-              <div className="text-caption text-text-secondary">System Avg Risk</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-success/10 flex items-center justify-center">
-              <Shield className="w-5 h-5 text-success-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-success-light">{distribution.safe}</div>
-              <div className="text-caption text-text-secondary">Safe (0-30)</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-info/10 flex items-center justify-center">
-              <Gauge className="w-5 h-5 text-info-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-info-light">{distribution.caution + distribution.warning}</div>
-              <div className="text-caption text-text-secondary">Caution/Warning (31-70)</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-danger/10 flex items-center justify-center">
-              <AlertTriangle className="w-5 h-5 text-danger-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-danger-light">{distribution.danger}</div>
-              <div className="text-caption text-text-secondary">Danger (71-100)</div>
-            </div>
-          </div>
-        </Card>
-        <Card variant="elevated" padding="md">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-warning/10 flex items-center justify-center">
-              <TrendingUp className="w-5 h-5 text-warning-light" />
-            </div>
-            <div>
-              <div className="text-display-sm font-bold text-text-primary">
-                {riskAssessments.filter((r) => r.trend > 0).length}
-              </div>
-              <div className="text-caption text-text-secondary">Rising Risk</div>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* Charts Row */}
-      <div className="grid lg:grid-cols-2 gap-6">
-        {/* Risk Trend */}
+      )}
+      {error && <p role="status" className="text-body-sm text-danger-light">{error}</p>}
+      <div className="grid gap-6 lg:grid-cols-2">
         <Card variant="elevated" padding="lg">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <CardTitle>Risk Score Trend (24h)</CardTitle>
-              <Badge variant="primary" size="sm">Live</Badge>
-            </div>
-          </CardHeader>
+          <CardHeader><CardTitle>Assessment History</CardTitle></CardHeader>
           <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={trendData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="riskGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--color-primary)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="var(--color-primary)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
-                  <XAxis dataKey="time" stroke="var(--color-text-muted)" fontSize={11} tick={{ fill: "var(--color-text-muted)" }} />
-                  <YAxis stroke="var(--color-text-muted)" fontSize={11} tick={{ fill: "var(--color-text-muted)" }} domain={[0, 80]} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "var(--color-bg-elevated)",
-                      border: "1px solid var(--color-border)",
-                      borderRadius: "12px",
-                      boxShadow: "var(--shadow-lg)",
-                    }}
-                    labelStyle={{ color: "var(--color-text-primary)" }}
-                    formatter={(value: number) => [`${value}`, "Avg Risk Score"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="avg"
-                    stroke="var(--color-primary)"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#riskGradient)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Risk Distribution */}
-        <Card variant="elevated" padding="lg">
-          <CardHeader>
-            <CardTitle>Current Risk Distribution</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64 flex items-center justify-center">
-              <ResponsiveContainer width="280" height="280">
-                <PieChart>
-                  <Pie
-                    data={[
-                      { name: "Safe", value: distribution.safe, color: "var(--color-success)" },
-                      { name: "Caution", value: distribution.caution, color: "var(--color-info)" },
-                      { name: "Warning", value: distribution.warning, color: "var(--color-warning)" },
-                      { name: "Danger", value: distribution.danger, color: "var(--color-danger)" },
-                    ]}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={70}
-                    outerRadius={100}
-                    paddingAngle={3}
-                    dataKey="value"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                    labelLine={false}
-                  >
-                    {[
-                      { name: "Safe", color: "var(--color-success)" },
-                      { name: "Caution", color: "var(--color-info)" },
-                      { name: "Warning", color: "var(--color-warning)" },
-                      { name: "Danger", color: "var(--color-danger)" },
-                    ].map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "var(--color-bg-elevated)",
-                      border: "1px solid var(--color-border)",
-                      borderRadius: "12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Factor Analysis & Vehicle List */}
-      <div className="grid lg:grid-cols-3 gap-6">
-        {/* Factor Contribution */}
-        <Card variant="elevated" padding="lg" className="lg:col-span-1">
-          <CardHeader>
-            <CardTitle>Risk Factor Contribution</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="h-80">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={factorAvg} layout="vertical" margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" horizontal={false} />
-                  <XAxis type="number" stroke="var(--color-text-muted)" fontSize={11} tick={{ fill: "var(--color-text-muted)" }} domain={[0, 50]} />
-                  <YAxis dataKey="factor" type="category" stroke="var(--color-text-muted)" fontSize={11} tick={{ fill: "var(--color-text-muted)" }} width={100} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "var(--color-bg-elevated)",
-                      border: "1px solid var(--color-border)",
-                      borderRadius: "12px",
-                    }}
-                    formatter={(value: number) => [`${value}`, "Avg Contribution"]}
-                  />
-                  <Bar dataKey="value" fill="var(--color-primary)" radius={[0, 4, 4, 0]} maxBarSize={32} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Vehicle Risk List */}
-        <div className="lg:col-span-2">
-          <Card variant="elevated" padding="none">
-            <CardHeader className="p-4 border-b border-border">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div>
-                  <CardTitle className="text-body-lg">Vehicle Risk Scores</CardTitle>
-                  <p className="text-body-sm text-text-secondary mt-1">{filtered.length} vehicles • Page {page} of {totalPages}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Input
-                    placeholder="Search vehicle..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    iconLeft={<Filter className="w-4 h-4" />}
-                    className="max-w-xs"
-                  />
-                  <select
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                    className="px-4 py-2 bg-background-elevated border border-border rounded-xl text-text-primary text-body-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                  >
-                    <option value="all">All Levels</option>
-                    <option value="safe">Safe</option>
-                    <option value="caution">Caution</option>
-                    <option value="warning">Warning</option>
-                    <option value="danger">Danger</option>
-                  </select>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-border bg-background-elevated/50">
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Vehicle</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Segment</th>
-                      <th className="px-6 py-3 text-center text-caption font-medium text-text-muted uppercase tracking-wider">Score</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Level</th>
-                      <th className="px-6 py-3 text-center text-caption font-medium text-text-muted uppercase tracking-wider">Trend</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Compliance</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Top Factors</th>
-                    </tr>
+            {history?.length ? (
+              <div className="max-h-80 overflow-auto">
+                <table className="w-full text-left text-body-sm">
+                  <thead className="text-text-muted">
+                    <tr><th scope="col">Recorded</th><th scope="col">Score</th><th scope="col">Risk level</th></tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {paginated.map((risk) => (
-                      <tr
-                        key={risk.id}
-                        className={cn("hover:bg-background-elevated/50 transition-colors cursor-pointer", selectedVehicle?.id === risk.id && "bg-primary/5")}
-                        onClick={() => setSelectedVehicle(risk)}
-                      >
-                        <td className="px-6 py-4 font-mono text-text-primary">{risk.vehicle}</td>
-                        <td className="px-6 py-4 text-text-secondary">{risk.segment} ({risk.location})</td>
-                        <td className="px-6 py-4 text-center">
-                          <div className="flex items-center justify-center gap-2">
-                            <span className={cn("font-mono font-bold text-display-xs", `text-${severityColors[risk.level]}-light`)}>{risk.score}</span>
-                            <div className="w-24 h-3 bg-background-elevated rounded-full overflow-hidden">
-                              <div className="h-full rounded-full" style={{ width: `${risk.score}%`, backgroundColor: `var(--color-${severityColors[risk.level]})` }} />
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-6 py-4">
-                          <Badge variant={severityColors[risk.level] as any} size="sm" dot>{risk.level}</Badge>
-                        </td>
-                        <td className="px-6 py-4 text-center">
-                          <span className={cn("font-mono font-medium", risk.trend > 0 ? "text-danger-light" : "text-success-light")}>
-                            {risk.trend > 0 ? "+" : ""}{risk.trend}
-                          </span>
-                        </td>
-                        <td className="px-6 py-4">
-                          <Badge variant={risk.compliance === "Compliant" ? "success" : "danger"} size="sm">{risk.compliance}</Badge>
-                        </td>
-                        <td className="px-6 py-4">
-                          <div className="flex flex-wrap gap-1">
-                            {Object.entries(risk.factors)
-                              .sort(([, a], [, b]) => b - a)
-                              .slice(0, 3)
-                              .map(([key, value]) => (
-                                <Badge key={key} variant="neutral" size="xs">
-                                  {factorLabels[key as keyof typeof factorLabels]}: {value}
-                                </Badge>
-                              ))}
-                          </div>
-                        </td>
+                    {history.map((row) => (
+                      <tr key={row.id}>
+                        <td className="py-2 text-text-secondary">{new Date(row.created_at).toLocaleString()}</td>
+                        <td className="font-mono text-text-primary">{row.risk_score.toFixed(1)}</td>
+                        <td><Badge variant={levelVariants[row.overall_risk_level]} size="sm">{row.overall_risk_level}</Badge></td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-
-              {totalPages > 1 && (
-                <div className="p-4 border-t border-border flex items-center justify-between">
-                  <span className="text-body-sm text-text-secondary">
-                    Showing {(page - 1) * pageSize + 1} to {Math.min(page * pageSize, filtered.length)} of {filtered.length} results
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <Button variant="ghost" size="sm" disabled={page === 1} onClick={() => setPage(page - 1)}>
-                      <ChevronLeft className="w-4 h-4" />
-                    </Button>
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                      <Button key={p} variant={page === p ? "primary" : "ghost"} size="sm" onClick={() => setPage(p)} className="w-8 h-8">
-                        {p}
-                      </Button>
-                    ))}
-                    <Button variant="ghost" size="sm" disabled={page === totalPages} onClick={() => setPage(page + 1)}>
-                      <ChevronRight className="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-
-      {/* Selected Vehicle Detail */}
-      {selectedVehicle && (
-        <Card variant="elevated" padding="lg">
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>{selectedVehicle.vehicle} Risk Breakdown</CardTitle>
-                <p className="text-body-sm text-text-secondary mt-1">{selectedVehicle.segment} at {selectedVehicle.location}</p>
-              </div>
-              <div className="flex items-center gap-3">
-                <Badge variant={severityColors[selectedVehicle.level] as any} size="lg" dot>{selectedVehicle.level} ({selectedVehicle.score})</Badge>
-                <Button variant="ghost" size="sm" onClick={() => setSelectedVehicle(null)}>
-                  <Eye className="w-4 h-4" />
-                </Button>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {Object.entries(selectedVehicle.factors).map(([key, value]) => (
-                <div key={key} className="p-4 bg-background-elevated rounded-xl">
-                  <div className="text-caption text-text-muted mb-1">{factorLabels[key as keyof typeof factorLabels]}</div>
-                  <div className="text-display-sm font-bold text-text-primary">{value}</div>
-                  <div className="h-2 bg-background rounded-full overflow-hidden mt-2">
-                    <div className="h-full rounded-full" style={{ width: `${value}%`, backgroundColor: `var(--color-${value > 50 ? "danger" : value > 30 ? "warning" : "success"})` }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-6 pt-6 border-t border-border">
-              <h4 className="font-medium text-text-primary mb-3">Recommended Actions</h4>
-              <div className="grid sm:grid-cols-2 gap-3">
-                {[
-                  selectedVehicle.level === "danger" && "IMMEDIATE: Reduce speed to advisory limit",
-                  selectedVehicle.factors.hazards > 50 && "Activate hazard avoidance routing",
-                  selectedVehicle.factors.geometry > 40 && "Enable curve speed advisory",
-                  selectedVehicle.factors.weather > 30 && "Increase following distance",
-                  selectedVehicle.factors.v2v > 30 && "Monitor V2V emergency broadcasts",
-                  selectedVehicle.compliance === "Non-compliant" && "Log compliance violation",
-                ].filter(Boolean).map((action, i) => (
-                  <div key={i} className="flex items-center gap-3 p-3 bg-background-elevated rounded-xl">
-                    <span className="w-6 h-6 flex-shrink-0 flex items-center justify-center bg-primary/10 rounded-full text-primary-light text-caption font-medium">{i + 1}</span>
-                    <span className="text-body-sm text-text-secondary">{action}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            ) : <p className="text-body-sm text-text-secondary">{history ? "No saved assessments." : "Loading assessments…"}</p>}
           </CardContent>
         </Card>
-      )}
+        <Card variant="elevated" padding="lg">
+          <CardHeader><CardTitle>Driver Alert History</CardTitle></CardHeader>
+          <CardContent>
+            {alerts.length ? (
+              <ul className="max-h-80 divide-y divide-border overflow-auto">
+                {alerts.map(({ id: alertId, alert, created_at, risk_score }) => alert && (
+                  <li key={alertId} className="py-3">
+                    <p className="font-medium text-text-primary">{alertLabels[alert.kind]}</p>
+                    <p className="text-body-sm text-text-secondary">{alert.message}</p>
+                    <p className="mt-1 text-caption text-text-muted">{new Date(created_at).toLocaleString()} · Risk {risk_score.toFixed(1)}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-body-sm text-text-secondary">{history ? "No saved driver alerts." : "Loading driver alerts…"}</p>}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }
 
+function RiskBreakdown({ assessment }: { assessment: SimulationRiskAssessment }) {
+  const { vehicle, overall_risk_level: level } = assessment;
+  return (
+    <Card variant="elevated" padding="lg">
+      <CardHeader>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <CardTitle>{vehicle.label} Risk Breakdown</CardTitle>
+            <p className="mt-1 text-body-sm text-text-secondary">
+              Telemetry at {new Date(vehicle.timestamp).toLocaleTimeString()} ┬╖ Assessed at {new Date(assessment.assessed_at).toLocaleTimeString()}
+            </p>
+          </div>
+          <div className="text-right">
+            <Badge variant={levelVariants[level]} size="sm" dot>{level}</Badge>
+            <p className="mt-1 font-mono text-display-sm font-bold text-text-primary" aria-label="Risk score">
+              {assessment.risk_score.toFixed(1)} <span className="text-body-sm text-text-muted">/ 100</span>
+            </p>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {assessment.factors.map((factor) => (
+            <div key={factor.category} className="rounded-xl bg-background-elevated p-4">
+              <dt className="font-medium text-text-primary">{factorLabels[factor.category]}</dt>
+              <dd className="mt-1 font-mono text-body-lg font-bold text-text-primary">
+                {(factor.score * factor.weight).toFixed(1)} / {Math.round(factor.weight * 100)} points
+              </dd>
+              <dd className="mt-1 text-body-sm text-text-secondary">{factor.description}</dd>
+            </div>
+          ))}
+        </dl>
+        {assessment.risk_score === 100 && assessment.factors.reduce((sum, factor) => sum + factor.score * factor.weight, 0) > 100 && (
+          <p className="mt-2 text-caption text-text-muted">The total risk score is capped at 100.</p>
+        )}
+        {assessment.recommended_actions.length > 0 && (
+          <ul className="mt-4 list-disc space-y-1 pl-5 text-body-sm text-text-secondary">
+            {assessment.recommended_actions.map((action) => <li key={action}>{action}</li>)}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
+export default function RiskAssessment() {
+  const simulation = useSimulation(true);
+  const { assessments } = simulation;
+  const [vehicleId, setVehicleId] = useState("");
+  const assessment = assessments.find((item) => item.vehicle_id === vehicleId) ?? assessments[0];
 
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-display-md font-bold text-text-primary">Risk Assessment</h1>
+        <p className="mt-1 text-body-lg text-text-secondary">
+          Risk scores from simulated speed, saved violations, camera hazards, and received V2V messages.
+        </p>
+      </div>
+      <SimulationControls simulation={simulation} />
+      {simulation.signedIn && !assessment && !simulation.feedError && (
+        <p role="status" className="text-body-sm text-text-secondary">
+          {simulation.status ? "Start the simulation to generate a risk assessment." : "Loading risk assessmentsΓÇª"}
+        </p>
+      )}
+      {simulation.signedIn && assessment && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-3 text-body-sm text-text-secondary">
+              Vehicle
+              <select
+                className="rounded-xl border border-border bg-background-elevated px-3 py-2 text-text-primary"
+                value={assessment.vehicle_id}
+                onChange={(event) => setVehicleId(event.target.value)}
+              >
+                {assessments.map(({ vehicle, risk_score }) => (
+                  <option key={vehicle.vehicle_id} value={vehicle.vehicle_id}>{vehicle.label} ┬╖ {risk_score.toFixed(1)}</option>
+                ))}
+              </select>
+            </label>
+            <p role="status" className="text-body-sm text-text-secondary">
+              {simulation.feedError ? "Showing last received assessment"
+                : simulation.status?.running ? "Live simulated telemetry" : "Simulation stopped ┬╖ using last saved telemetry"}
+            </p>
+          </div>
+          <RiskBreakdown assessment={assessment} />
+          <RiskHistory key={assessment.vehicle_id} assessment={assessment} />
+          <Card variant="elevated" padding="lg">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Received V2V Hazards</CardTitle>
+                <Link href="/dashboard/v2v" className="text-body-sm font-medium text-primary-light">Open V2V Communication</Link>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {assessment.nearby_v2v_hazards.length ? (
+                <ul className="divide-y divide-border">
+                  {assessment.nearby_v2v_hazards.map((hazard) => (
+                    <li className="flex flex-wrap items-center justify-between gap-2 py-3" key={hazard.id}>
+                      <div>
+                        <p className="text-body-sm text-text-primary">{hazard.description}</p>
+                        <p className="text-caption text-text-muted">
+                          From {hazard.sender_label} · {hazard.hazard_id} · {hazard.distance_m} m
+                        </p>
+                      </div>
+                      <Badge variant={hazard.severity === "critical" ? "danger" : "warning"} size="sm">{hazard.severity}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="text-body-sm text-text-secondary">No active V2V hazards for this vehicle.</p>}
+            </CardContent>
+          </Card>
+          <Card variant="elevated" padding="lg">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Camera Hazards Within {assessment.camera_hazard_radius_m} m</CardTitle>
+                <Link href="/dashboard/map" className="text-body-sm font-medium text-primary-light">Open Live Map</Link>
+              </div>
+            </CardHeader>
+            <CardContent>
+              {assessment.nearby_camera_hazards.length ? (
+                <ul className="divide-y divide-border">
+                  {assessment.nearby_camera_hazards.map((hazard) => (
+                    <li key={hazard.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                      <div>
+                        <p className="text-body-sm text-text-primary">{hazard.description}</p>
+                        <p className="text-caption text-text-muted">{hazard.hazard_id} ┬╖ {hazard.distance_m} m</p>
+                      </div>
+                      <Badge variant={hazard.severity === "critical" ? "danger" : "warning"} size="sm">
+                        {hazard.severity} ┬╖ {hazard.status}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-body-sm text-text-secondary">No open camera hazards within range.</p>
+              )}
+            </CardContent>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}
