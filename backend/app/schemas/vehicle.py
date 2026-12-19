@@ -7,7 +7,7 @@ Pydantic schemas for vehicle API requests and responses.
 from typing import Optional, Dict, Any
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import AliasChoices, BaseModel, Field, ConfigDict
 from enum import Enum
 
 
@@ -64,12 +64,14 @@ class VehicleUpdate(BaseModel):
 class VehicleRead(VehicleBase):
     """Schema for vehicle response."""
     model_config = ConfigDict(from_attributes=True)
+    metadata: Optional[Dict[str, Any]] = Field(
+        default=None, validation_alias=AliasChoices("extra_metadata", "metadata")
+    )
 
     id: UUID
     status: VehicleStatus = VehicleStatus.ACTIVE
     last_known_location: Optional[Dict[str, Any]] = None
     last_seen_at: Optional[datetime] = None
-    metadata: Optional[Dict[str, Any]] = None
     created_at: datetime
     updated_at: datetime
 

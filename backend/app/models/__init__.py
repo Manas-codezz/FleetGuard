@@ -13,6 +13,10 @@ from app.models.ai_detection import AIDetection
 from app.models.hazard import HazardEvent
 from app.models.infrastructure import InfrastructureReport
 from app.models.authority import AuthorityAction
+from app.models.risk import RiskAssessmentRecord
+from app.models.v2v import V2VMessageRecord
+from app.models.device import DeviceRecord
+from app.models.gateway import GatewayCredential, GatewayDelivery, GatewayEventRecord
 
 __all__ = [
     "User",
@@ -23,4 +27,10 @@ __all__ = [
     "HazardEvent",
     "InfrastructureReport",
     "AuthorityAction",
+    "RiskAssessmentRecord",
+    "V2VMessageRecord",
+    "DeviceRecord",
+    "GatewayCredential",
+    "GatewayDelivery",
+    "GatewayEventRecord",
 ]

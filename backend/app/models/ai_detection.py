@@ -70,6 +70,7 @@ class AIDetection(Base):
         String(500),
         nullable=True,
     )
+    location: Mapped[dict | None] = mapped_column(JSONB(), nullable=True)
 
     # Detections as JSONB array
     detections: Mapped[list] = mapped_column(
@@ -129,6 +130,7 @@ class AIDetection(Base):
             "camera_id": str(self.camera_id),
             "timestamp": self.timestamp.isoformat() if self.timestamp else None,
             "image_url": self.image_url,
+            "location": self.location,
             "detections": self.detections,
             "processing_time_ms": self.processing_time_ms,
             "model_version": self.model_version,

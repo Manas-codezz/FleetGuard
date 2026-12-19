@@ -4,11 +4,12 @@ ROADGUARD 360 - Risk Assessment Schemas (Build 2/5)
 Pydantic schemas for risk assessment API.
 """
 
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict
 from enum import Enum
+from app.schemas.simulation import SimulationMapVehicle
 
 
 class RiskLevel(str, Enum):
@@ -20,6 +21,7 @@ class RiskLevel(str, Enum):
 
 class RiskCategory(str, Enum):
     SPEED = "speed"
+    SPEED_VIOLATIONS = "speed_violations"
     CURVE = "curve"
     WEATHER = "weather"
     VISIBILITY = "visibility"
@@ -97,3 +99,43 @@ class RiskAssessmentResponse(BaseModel):
     factors: List[RiskFactor]
     valid_until: datetime
     recommended_actions: List[str]
+
+
+class NearbyCameraHazard(BaseModel):
+    id: UUID
+    hazard_id: str
+    description: str
+    severity: str
+    status: str
+    distance_m: int
+
+
+class NearbyV2VHazard(NearbyCameraHazard):
+    message_id: UUID
+    sender_label: str
+    expires_at: datetime
+
+
+class SimulationRiskAssessment(RiskAssessmentResponse):
+    vehicle: SimulationMapVehicle
+    assessed_at: datetime
+    recent_violation_count: int
+    violation_window_minutes: int
+    camera_hazard_radius_m: int
+    nearby_camera_hazards: list[NearbyCameraHazard]
+    nearby_v2v_hazards: list[NearbyV2VHazard] = Field(default_factory=list)
+
+
+class DriverRiskAlert(BaseModel):
+    kind: Literal["speeding", "camera_hazard", "v2v_hazard"]
+    message: str
+    expires_at: datetime
+    hazard_id: UUID | None = None
+    v2v_message_id: UUID | None = None
+
+
+class SavedRiskAssessment(SimulationRiskAssessment):
+    id: UUID
+    created_at: datetime
+    road_segment_id: UUID | None
+    alert: DriverRiskAlert | None = None

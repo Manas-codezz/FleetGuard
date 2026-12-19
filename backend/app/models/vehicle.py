@@ -85,7 +85,8 @@ class Vehicle(Base):
     )
 
     # Additional metadata
-    metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+    extra_metadata: Mapped[Optional[Dict[str, Any]]] = mapped_column(
+        "metadata",
         JSON,
         nullable=True,
     )

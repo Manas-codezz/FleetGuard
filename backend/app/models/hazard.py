@@ -70,6 +70,12 @@ class HazardEvent(Base):
         nullable=True,
         index=True,
     )
+    ai_detection_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("ai_detections.id", ondelete="SET NULL", name="fk_hazard_events_ai_detection_id"),
+        index=True,
+        nullable=True,
+    )
 
     # Detection info
     detected_by: Mapped[UUID] = mapped_column(
@@ -94,7 +100,8 @@ class HazardEvent(Base):
     )
 
     # Metadata as JSONB
-    metadata: Mapped[dict] = mapped_column(
+    extra_metadata: Mapped[dict] = mapped_column(
+        "metadata",
         JSONB(),
         nullable=False,
         default=dict,
@@ -170,11 +177,12 @@ class HazardEvent(Base):
             "severity": self.severity,
             "location": self.location,
             "road_segment_id": str(self.road_segment_id) if self.road_segment_id else None,
+            "ai_detection_id": str(self.ai_detection_id) if self.ai_detection_id else None,
             "detected_by": str(self.detected_by),
             "detection_method": self.detection_method,
             "description": self.description,
             "confidence": self.confidence,
-            "metadata": self.metadata,
+            "metadata": self.extra_metadata,
             "status": self.status,
             "expires_at": self.expires_at.isoformat() if self.expires_at else None,
             "related_vehicles": self.related_vehicles,

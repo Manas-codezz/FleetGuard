@@ -10,6 +10,8 @@ from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict
 from enum import Enum
 
+from app.schemas.hazard import HazardPoint
+
 
 class V2VMessageType(str, Enum):
     HEARTBEAT = "heartbeat"
@@ -58,6 +60,10 @@ class V2VPayload(BaseModel):
     hazard_severity: Optional[str] = None
     hazard_location: Optional[Dict[str, Any]] = None
     hazard_description: Optional[str] = None
+    hazard_id: str | None = None
+    sender_label: str | None = None
+    recipient_label: str | None = None
+    distance_m: int | None = None
 
     # Emergency Brake
     deceleration_rate: Optional[float] = None
@@ -105,6 +111,9 @@ class V2VMessageRead(V2VMessageBase):
 
     id: UUID
     created_at: datetime
+    expires_at: datetime | None = None
+    hazard_event_id: UUID | None = None
+    is_active: bool = False
 
 
 class V2VMessage(V2VMessageRead):
@@ -119,3 +128,38 @@ class V2VMessageListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class HazardBroadcast(BaseModel):
+    sender_vehicle_id: UUID
+    hazard_id: UUID
+
+
+class DirectHazardMessage(HazardBroadcast):
+    recipient_vehicle_id: UUID
+
+
+class HazardBroadcastResult(BaseModel):
+    sent: int
+    already_delivered: int
+
+
+class V2VPeer(BaseModel):
+    vehicle_id: UUID
+    label: str
+    distance_m: int
+
+
+class ShareableHazard(BaseModel):
+    id: UUID
+    hazard_id: str
+    description: str
+    severity: str
+    distance_m: int
+
+
+class SimulationV2VContext(BaseModel):
+    location: HazardPoint
+    range_m: int
+    peers: list[V2VPeer]
+    hazards: list[ShareableHazard]

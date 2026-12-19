@@ -10,6 +10,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict
 from enum import Enum
 
+from app.schemas.hazard import HazardEvent, HazardPoint
 
 class HazardType(str, Enum):
     VEHICLE = "vehicle"
@@ -83,6 +84,7 @@ class AIDetectionBase(BaseModel):
     camera_id: UUID
     timestamp: datetime
     image_url: Optional[str] = None
+    location: Optional[HazardPoint] = None
     detections: List[DetectionResult] = Field(default_factory=list)
     processing_time_ms: float
     model_version: str
@@ -114,3 +116,16 @@ class AIDetectionListResponse(BaseModel):
     page: int
     page_size: int
     total_pages: int
+
+
+class VideoAnalysis(BaseModel):
+    frames_analyzed: int
+    detections: list[AIDetectionRead]
+    hazards: list[HazardEvent]
+
+
+class CaptureVehicle(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    vehicle_id: str

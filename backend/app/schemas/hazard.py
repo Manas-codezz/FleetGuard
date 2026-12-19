@@ -4,7 +4,7 @@ ROADGUARD 360 - Hazard Schemas (Build 3/4)
 Pydantic schemas for hazard event API.
 """
 
-from typing import Optional, List, Dict, Any
+from typing import Annotated, Literal, Optional, List, Dict, Any
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict
@@ -39,6 +39,14 @@ class HazardStatus(str, Enum):
     ACKNOWLEDGED = "acknowledged"
     RESOLVED = "resolved"
     EXPIRED = "expired"
+
+
+class HazardPoint(BaseModel):
+    type: Literal["Point"] = "Point"
+    coordinates: tuple[
+        Annotated[float, Field(ge=-180, le=180)],
+        Annotated[float, Field(ge=-90, le=90)],
+    ]
 
 
 class BoundingBox(BaseModel):
@@ -104,6 +112,7 @@ class HazardRead(HazardBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
+    ai_detection_id: Optional[UUID] = None
     created_at: datetime
     updated_at: datetime
 
