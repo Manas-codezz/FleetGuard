@@ -4,14 +4,15 @@ ROADGUARD 360 - Device Management Schemas (Build 5)
 Pydantic schemas for device management API.
 """
 
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Annotated, Literal
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, StringConstraints
 from enum import Enum
 
 
 class DeviceType(str, Enum):
+    SIMULATED = "simulated"
     ESP32_VEHICLE_A = "esp32_vehicle_a"
     ESP32_VEHICLE_B = "esp32_vehicle_b"
     ESP32_CAM = "esp32_cam"
@@ -46,27 +47,35 @@ class DeviceConfiguration(BaseModel):
 
 class DeviceBase(BaseModel):
     """Base device schema."""
-    device_id: str = Field(..., min_length=1, max_length=50, description="Human-readable device ID")
+    device_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
     device_type: DeviceType
     vehicle_id: Optional[UUID] = None
     status: DeviceStatus = DeviceStatus.OFFLINE
-    firmware_version: str = "1.0.0"
+    firmware_version: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] = "1.0.0"
     last_heartbeat_at: Optional[datetime] = None
     configuration: DeviceConfiguration = Field(default_factory=DeviceConfiguration)
     metadata: Optional[Dict[str, Any]] = None
 
 
-class DeviceCreate(DeviceBase):
+class DeviceCreate(BaseModel):
     """Schema for creating a device."""
-    pass
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
+    device_type: DeviceType
+    vehicle_id: UUID | None = None
+    firmware_version: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] = "1.0.0"
+    configuration: DeviceConfiguration = Field(default_factory=DeviceConfiguration)
+    metadata: dict[str, Any] | None = None
 
 
 class DeviceUpdate(BaseModel):
     """Schema for updating a device."""
-    device_type: Optional[DeviceType] = None
+    model_config = ConfigDict(extra="forbid")
+
     vehicle_id: Optional[UUID] = None
-    status: Optional[DeviceStatus] = None
-    firmware_version: Optional[str] = None
+    status: Literal["offline", "error", "maintenance"] | None = None
+    firmware_version: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)] | None = None
     configuration: Optional[DeviceConfiguration] = None
     metadata: Optional[Dict[str, Any]] = None
 
