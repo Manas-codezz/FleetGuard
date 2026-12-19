@@ -23,6 +23,8 @@ from app.core.security import (
 )
 from app.models.user import User
 from app.schemas.auth import (
+    OperatorProfile,
+    OperatorProfileUpdate,
     UserCreate,
     UserRead,
     UserUpdate,
@@ -236,7 +238,7 @@ async def logout(
 
 @router.get(
     "/me",
-    response_model=UserRead,
+    response_model=OperatorProfile,
     summary="Get current user profile",
 )
 async def get_current_user_profile(
@@ -248,16 +250,16 @@ async def get_current_user_profile(
 
 @router.patch(
     "/me",
-    response_model=UserRead,
+    response_model=OperatorProfile,
     summary="Update current user profile",
 )
 async def update_current_user(
-    user_data: UserUpdate,
+    user_data: OperatorProfileUpdate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Update current user's profile."""
-    update_data = user_data.model_dump(include={"full_name"}, exclude_unset=True)
+    update_data = user_data.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(current_user, field, value)
 

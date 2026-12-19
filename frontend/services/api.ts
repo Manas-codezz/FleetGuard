@@ -78,8 +78,13 @@ export interface OperatorSession {
   email: string;
   full_name: string | null;
   role: string;
+  organization: string | null;
+  contact_phone: string | null;
+  created_at: string;
+  last_login_at: string | null;
 }
 
+export type OperatorDetailsUpdate = Pick<OperatorSession, 'full_name' | 'organization' | 'contact_phone'>;
 // ============================================
 // AXIOS INSTANCE
 // ============================================
@@ -210,8 +215,8 @@ class ApiClient {
     return this.get('/api/v1/auth/me', undefined, signal);
   }
 
-  updateCurrentOperator(fullName: string): Promise<OperatorSession> {
-    return this.patch('/api/v1/auth/me', { full_name: fullName });
+  updateCurrentOperator(details: OperatorDetailsUpdate): Promise<OperatorSession> {
+    return this.patch('/api/v1/auth/me', details);
   }
 
   async signOut(): Promise<void> {

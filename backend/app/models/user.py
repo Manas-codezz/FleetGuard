@@ -46,6 +46,8 @@ class User(Base):
         String(255),
         nullable=True,
     )
+    organization: Mapped[str | None] = mapped_column(String(120))
+    contact_phone: Mapped[str | None] = mapped_column(String(40))
 
     # Role: driver, authority, admin
     role: Mapped[str] = mapped_column(

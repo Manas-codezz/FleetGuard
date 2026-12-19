@@ -4,10 +4,10 @@ ROADGUARD 360 - Authentication Schemas
 Pydantic schemas for authentication and authorization.
 """
 
-from typing import Optional
+from typing import Annotated, Optional
 from uuid import UUID
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict, StringConstraints, field_validator
 
 
 class UserBase(BaseModel):
@@ -44,6 +44,34 @@ class UserRead(UserBase):
 class UserReadWithVehicles(UserRead):
     """User with vehicles."""
     vehicles: list["VehicleRead"] = []
+
+
+class OperatorProfile(UserRead):
+    organization: str | None
+    contact_phone: str | None
+
+
+class OperatorProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    full_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)] | None = None
+    organization: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = None
+    contact_phone: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=40, pattern=r"^\+?[0-9 ()-]+$"),
+    ] | None = None
+
+    @field_validator("full_name", "organization", "contact_phone")
+    @classmethod
+    def validate_text(cls, value: str | None) -> str | None:
+        if value and "\0" in value:
+            raise ValueError("Unsupported character")
+        return value or None
+
+    @field_validator("contact_phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value and not 5 <= sum(character.isdigit() for character in value) <= 20:
+            raise ValueError("Enter a contact number with 5 to 20 digits")
+        return value
 
 
 class LoginRequest(BaseModel):
