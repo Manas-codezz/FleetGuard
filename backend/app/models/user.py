@@ -48,6 +48,8 @@ class User(Base):
     )
     organization: Mapped[str | None] = mapped_column(String(120))
     contact_phone: Mapped[str | None] = mapped_column(String(40))
+    workspace_theme: Mapped[str | None] = mapped_column(String(5))
+    workspace_language: Mapped[str | None] = mapped_column(String(2))
 
     # Role: driver, authority, admin
     role: Mapped[str] = mapped_column(

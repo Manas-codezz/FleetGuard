@@ -1,15 +1,15 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { apiClient, getSessionToken, subscribeToSession } from "@/services/api";
+import type { SavedWorkspacePreferences, WorkspaceAppearance } from "@/types/workspacePreferences";
 
-type Theme = "dark" | "light";
-type Language = "en" | "hi";
-type Preferences = {
-  theme: Theme;
-  language: Language;
-  persistent: boolean;
-  setTheme: (value: Theme) => void;
-  setLanguage: (value: Language) => void;
+type Preferences = WorkspaceAppearance & {
+  signedIn: boolean;
+  state: "loading" | "ready" | "failed";
+  saving: boolean;
+  save: (changes: Partial<WorkspaceAppearance>) => Promise<boolean>;
+  retry: () => void;
   tr: (en: string, hi: string) => string;
 };
 
@@ -22,17 +22,26 @@ export function useWorkspace() {
 }
 
 export function WorkspacePreferences({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("dark");
-  const [language, setLanguage] = useState<Language>("en");
-  const [persistent, setPersistent] = useState(true);
+  const token = useSyncExternalStore(subscribeToSession, getSessionToken, () => null);
+  const [guest, setGuest] = useState<WorkspaceAppearance>({ theme: "dark", language: "en" });
+  const [account, setAccount] = useState<{ token: string; settings: SavedWorkspacePreferences | null }>();
+  const [revision, setRevision] = useState(0);
+  const [savingToken, setSavingToken] = useState<string>();
+  const request = useRef<string>();
+  const settings = account?.token === token ? account.settings : undefined;
+  const theme = settings?.theme ?? guest.theme;
+  const language = settings?.language ?? guest.language;
+  const state = !token || settings ? "ready" : settings === null ? "failed" : "loading";
 
   useEffect(() => {
     function sync() {
       try {
-        setTheme(localStorage.getItem("theme") === "light" ? "light" : "dark");
-        setLanguage(localStorage.getItem("language") === "hi" ? "hi" : "en");
+        setGuest({
+          theme: localStorage.getItem("theme") === "light" ? "light" : "dark",
+          language: localStorage.getItem("language") === "hi" ? "hi" : "en",
+        });
       } catch {
-        setPersistent(false);
+        // The workspace can still use its default appearance when storage is unavailable.
       }
     }
     function onStorage(event: StorageEvent) {
@@ -43,23 +52,50 @@ export function WorkspacePreferences({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  function store(key: "theme" | "language", value: string) {
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    void apiClient.getWorkspacePreferences(controller.signal).then(
+      (settings) => { if (!controller.signal.aborted) setAccount({ token, settings }); },
+      () => { if (!controller.signal.aborted) setAccount({ token, settings: null }); },
+    );
+    return () => controller.abort();
+  }, [token, revision]);
+
+  async function save(changes: Partial<WorkspaceAppearance>) {
+    if (!token) {
+      setGuest((previous) => ({ ...previous, ...changes }));
+      try {
+        if (changes.theme) localStorage.setItem("theme", changes.theme);
+        if (changes.language) localStorage.setItem("language", changes.language);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    if (state !== "ready" || request.current === token || getSessionToken() !== token) return false;
+    request.current = token;
+    setSavingToken(token);
     try {
-      localStorage.setItem(key, value);
+      const updated = await apiClient.updateWorkspacePreferences(changes);
+      if (getSessionToken() !== token) return false;
+      setAccount({ token, settings: updated });
+      return true;
     } catch {
-      setPersistent(false);
+      return false;
+    } finally {
+      if (request.current === token) {
+        request.current = undefined;
+        setSavingToken(undefined);
+      }
     }
   }
 
   const preferences: Preferences = {
-    theme, language, persistent,
-    setTheme(value) {
-      setTheme(value);
-      store("theme", value);
-    },
-    setLanguage(value) {
-      setLanguage(value);
-      store("language", value);
+    theme, language, state, save, signedIn: Boolean(token), saving: Boolean(token && savingToken === token),
+    retry() {
+      setAccount(undefined);
+      setRevision((value) => value + 1);
     },
     tr: (en, hi) => language === "hi" ? hi : en,
   };

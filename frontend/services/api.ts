@@ -8,6 +8,7 @@
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
 import type { DriverConversation, DriverInbox, DriverPeer, DriverText, SendDriverText } from '@/types/driverText';
 import type { GatewayCameraFeed } from '@/types/gatewayCamera';
+import type { SavedWorkspacePreferences, WorkspaceAppearance } from '@/types/workspacePreferences';
 import type {
   ApiResponse,
   ApiError,
@@ -217,6 +218,14 @@ class ApiClient {
 
   updateCurrentOperator(details: OperatorDetailsUpdate): Promise<OperatorSession> {
     return this.patch('/api/v1/auth/me', details);
+  }
+
+  getWorkspacePreferences(signal: AbortSignal): Promise<SavedWorkspacePreferences> {
+    return this.get('/api/v1/auth/me/workspace-preferences', undefined, signal);
+  }
+
+  updateWorkspacePreferences(update: Partial<WorkspaceAppearance>): Promise<SavedWorkspacePreferences> {
+    return this.patch('/api/v1/auth/me/workspace-preferences', update);
   }
 
   async signOut(): Promise<void> {

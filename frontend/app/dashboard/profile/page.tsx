@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { OperatorDetails } from "@/components/dashboard/OperatorDetails";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
 import { WorkspaceHeader } from "@/components/dashboard/WorkspaceHeader";
+import { WorkspacePreferenceCard } from "@/components/dashboard/WorkspacePreferenceCard";
 import { useWorkspace } from "@/components/dashboard/workspacePreferences";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -15,15 +16,18 @@ export default function ProfilePage() {
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <WorkspaceHeader title={["Profile", "प्रोफ़ाइल"]} description={[
-        "Manage your Fleet Guard account.",
-        "अपना Fleet Guard खाता प्रबंधित करें।",
+        "Manage your Fleet Guard account and workspace preferences.",
+        "अपने Fleet Guard खाते और कार्यक्षेत्र की प्राथमिकताएँ प्रबंधित करें।",
       ]} />
-      {token ? <ProfileContent key={token} /> : (
-        <Card className="max-w-lg space-y-4">
-          <h2 className="text-lg font-semibold">{tr("Sign in to your account", "अपने खाते में साइन इन करें")}</h2>
-          <WorkspaceAccount allowRegistration />
-        </Card>
-      )}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        {token ? <ProfileContent key={token} /> : (
+          <Card className="space-y-4">
+            <h2 className="text-lg font-semibold">{tr("Sign in to your account", "अपने खाते में साइन इन करें")}</h2>
+            <WorkspaceAccount allowRegistration />
+          </Card>
+        )}
+        <WorkspacePreferenceCard key={token || "guest"} />
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ ROADGUARD 360 - Authentication Schemas
 Pydantic schemas for authentication and authorization.
 """
 
-from typing import Annotated, Optional
+from typing import Annotated, Literal, Optional
 from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, StringConstraints, field_validator
@@ -72,6 +72,12 @@ class OperatorProfileUpdate(BaseModel):
         if value and not 5 <= sum(character.isdigit() for character in value) <= 20:
             raise ValueError("Enter a contact number with 5 to 20 digits")
         return value
+
+
+class WorkspacePreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    theme: Literal["dark", "light"] | None = None
+    language: Literal["en", "hi"] | None = None
 
 
 class LoginRequest(BaseModel):

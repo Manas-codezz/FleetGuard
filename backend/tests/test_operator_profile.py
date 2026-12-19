@@ -37,3 +37,19 @@ def test_owner_can_update_and_clear_account_details():
         assert cleared.status_code == 200, cleared.text
         assert cleared.json()["organization"] is None and cleared.json()["contact_phone"] is None
         assert cleared.json()["full_name"] == "Avery Singh"
+
+
+def test_workspace_preferences_follow_the_account():
+    with TestClient(app) as client:
+        owner = create_driver(client)
+        other = create_driver(client)
+        url = "/api/v1/auth/me/workspace-preferences"
+        assert client.get(url).status_code == 401
+        assert client.get(url, headers=owner).json() == {"theme": None, "language": None}
+        assert client.patch(url, headers=owner, json={"theme": "neon"}).status_code == 422
+        assert client.patch(url, headers=owner, json={"theme": "light", "language": "hi"}).json() == {
+            "theme": "light", "language": "hi",
+        }
+        assert client.patch(url, headers=owner, json={"language": "en"}).json() == {"theme": "light", "language": "en"}
+        assert client.get(url, headers=owner).json() == {"theme": "light", "language": "en"}
+        assert client.get(url, headers=other).json() == {"theme": None, "language": None}

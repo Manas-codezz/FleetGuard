@@ -28,6 +28,7 @@ from app.schemas.auth import (
     UserCreate,
     UserRead,
     UserUpdate,
+    WorkspacePreferences,
     LoginRequest,
     LoginResponse,
     RefreshTokenRequest,
@@ -268,6 +269,26 @@ async def update_current_user(
 
     logger.info("user_profile_updated", user_id=str(current_user.id))
     return current_user
+
+
+@router.get("/me/workspace-preferences", response_model=WorkspacePreferences)
+async def get_workspace_preferences(user: User = Depends(get_current_active_user)):
+    return WorkspacePreferences(theme=user.workspace_theme, language=user.workspace_language)
+
+
+@router.patch("/me/workspace-preferences", response_model=WorkspacePreferences)
+async def update_workspace_preferences(
+    preferences: WorkspacePreferences,
+    user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if "theme" in preferences.model_fields_set:
+        user.workspace_theme = preferences.theme
+    if "language" in preferences.model_fields_set:
+        user.workspace_language = preferences.language
+    await db.commit()
+    await db.refresh(user)
+    return await get_workspace_preferences(user)
 
 
 # Admin-only endpoints

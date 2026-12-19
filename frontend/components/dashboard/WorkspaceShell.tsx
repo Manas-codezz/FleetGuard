@@ -13,6 +13,7 @@ import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/Work
 import { DemoWorkspace } from "@/components/dashboard/DemoWorkspace";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { useWorkspace, WorkspacePreferences } from "@/components/dashboard/workspacePreferences";
+import type { WorkspaceAppearance } from "@/types/workspacePreferences";
 import { cn } from "@/lib/utils";
 import { hazardStatusChanged } from "@/lib/notificationsData";
 import { apiClient } from "@/services/api";
@@ -38,7 +39,7 @@ const groups = [
     title: ["Workspace", "कार्यक्षेत्र"],
     items: [
       { path: "/dashboard/profile", name: ["Profile", "प्रोफ़ाइल"], icon: UserRound, help: ["Review your account and manage your session.", "अपना खाता देखें और सत्र प्रबंधित करें।"] },
-      { path: "/dashboard/settings", name: ["Settings", "सेटिंग्स"], icon: Settings, help: ["Language and appearance preferences are saved in this browser.", "भाषा और थीम की प्राथमिकताएँ इस ब्राउज़र में सहेजी जाती हैं।"] },
+      { path: "/dashboard/settings", name: ["Settings", "सेटिंग्स"], icon: Settings, help: ["Choose the language and appearance of your workspace.", "अपने कार्यक्षेत्र की भाषा और थीम चुनें।"] },
     ],
   },
 ] as const;
@@ -62,7 +63,8 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const previousPath = useRef(pathname);
   const main = useRef<HTMLElement>(null);
-  const { theme, language, setTheme, setLanguage, tr } = useWorkspace();
+  const { theme, language, save, saving, state, tr } = useWorkspace();
+  const [appearanceFailed, setAppearanceFailed] = useState(false);
   const token = useWorkspaceToken();
   const [collapsed, setCollapsed] = useState(false);
   const [dialog, setDialog] = useState<"help" | "account" | "tools" | null>(null);
@@ -119,9 +121,13 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
 
   const accountLabel = token ? tr("Account", "खाता") : tr("Sign in", "साइन इन करें");
   const collapseLabel = collapsed ? tr("Expand sidebar", "साइडबार फैलाएँ") : tr("Collapse sidebar", "साइडबार छोटा करें");
+  async function quickSave(changes: Partial<WorkspaceAppearance>) {
+    setAppearanceFailed(false);
+    setAppearanceFailed(!await save(changes));
+  }
   const controls = [
-    { Icon: Globe, label: language === "en" ? "English / हिन्दी" : "हिन्दी / English", title: tr("Switch language", "भाषा बदलें"), action: () => setLanguage(language === "en" ? "hi" : "en") },
-    { Icon: theme === "dark" ? Sun : Moon, label: theme === "dark" ? tr("Light theme", "हल्की थीम") : tr("Dark theme", "गहरी थीम"), title: tr("Switch theme", "थीम बदलें"), action: () => setTheme(theme === "dark" ? "light" : "dark") },
+    { Icon: Globe, label: language === "en" ? "English / हिन्दी" : "हिन्दी / English", title: tr("Switch language", "भाषा बदलें"), action: () => void quickSave({ language: language === "en" ? "hi" : "en" }) },
+    { Icon: theme === "dark" ? Sun : Moon, label: theme === "dark" ? tr("Light theme", "हल्की थीम") : tr("Dark theme", "गहरी थीम"), title: tr("Switch theme", "थीम बदलें"), action: () => void quickSave({ theme: theme === "dark" ? "light" : "dark" }) },
     { Icon: collapsed ? ChevronRight : ChevronLeft, label: collapseLabel, title: collapseLabel, action: () => setCollapsed(!collapsed) },
   ];
 
@@ -168,13 +174,14 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
         <div className="shrink-0 space-y-1 border-t border-border px-2.5 py-2 md:px-3">
           {controls.map(({ Icon, label, title, action }, index) => (
             <button key={index} type="button" className={cn(row, index === 2 && "hidden md:flex")} aria-label={title} title={title}
-              aria-expanded={index === 2 ? !collapsed : undefined} onClick={action}>
+              aria-expanded={index === 2 ? !collapsed : undefined} disabled={index < 2 && (saving || state !== "ready")} onClick={action}>
               <Icon size={18} className="shrink-0" aria-hidden /><span className={railLabel}>{label}</span>
             </button>
           ))}
         </div>
       </aside>
       <main ref={main} id="workspace-content" tabIndex={-1} className="mx-auto min-w-0 max-w-[1480px] flex-1 px-3 pb-24 pt-6 sm:px-6 sm:pt-8 lg:px-8">
+        {appearanceFailed && <p role="alert" className="mb-3 text-sm text-danger-light">{tr("Could not save the appearance change.", "थीम या भाषा का बदलाव सहेजा नहीं गया।")}</p>}
         {children}
       </main>
       <div className="group fixed bottom-4 right-4 z-30 sm:bottom-6 sm:right-6">
