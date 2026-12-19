@@ -58,7 +58,7 @@ export function useSimulation(includeRisk = false, scenario?: "v2v_pair") {
         setFeedError("");
       } catch (failure) {
         if (cancelled) return;
-        if (!localStorage.getItem("auth_token")) {
+        if (!getSessionToken()) {
           setSignedIn(false);
           setStatus(null);
           setVehicles([]);

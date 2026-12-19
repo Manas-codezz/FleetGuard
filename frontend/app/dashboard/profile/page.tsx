@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { OperatorDetails } from "@/components/dashboard/OperatorDetails";
+import { BrowserSessionCard } from "@/components/dashboard/BrowserSessionCard";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
 import { WorkspaceHeader } from "@/components/dashboard/WorkspaceHeader";
 import { WorkspacePreferenceCard } from "@/components/dashboard/WorkspacePreferenceCard";
@@ -13,26 +14,29 @@ import { apiClient, type OperatorSession } from "@/services/api";
 export default function ProfilePage() {
   const token = useWorkspaceToken();
   const { tr } = useWorkspace();
+  const [signedOut, setSignedOut] = useState<"confirmed" | "local">();
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <WorkspaceHeader title={["Profile", "प्रोफ़ाइल"]} description={[
-        "Manage your Fleet Guard account and workspace preferences.",
-        "अपने Fleet Guard खाते और कार्यक्षेत्र की प्राथमिकताएँ प्रबंधित करें।",
+        "Manage your account, workspace preferences, and sign-in settings.",
+        "अपना खाता, कार्यक्षेत्र प्राथमिकताएँ और साइन-इन सेटिंग्स प्रबंधित करें।",
       ]} />
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        {token ? <ProfileContent key={token} /> : (
+        {token ? <ProfileContent key={token} onSignedOut={(confirmed) => setSignedOut(confirmed ? "confirmed" : "local")} /> : (
           <Card className="space-y-4">
             <h2 className="text-lg font-semibold">{tr("Sign in to your account", "अपने खाते में साइन इन करें")}</h2>
+            {signedOut === "confirmed" && <p role="status" className="text-sm text-success-light">{tr("Signed out.", "साइन आउट हो गया।")}</p>}
+            {signedOut === "local" && <p role="alert" className="text-sm text-warning-light">{tr("Signed out in this browser. The server could not confirm sign-out.", "इस ब्राउज़र में साइन आउट हो गया। सर्वर पुष्टि नहीं कर सका।")}</p>}
             <WorkspaceAccount allowRegistration />
           </Card>
         )}
-        <WorkspacePreferenceCard key={token || "guest"} />
+        {!token && <WorkspacePreferenceCard key="guest" />}
       </div>
     </div>
   );
 }
 
-function ProfileContent() {
+function ProfileContent({ onSignedOut }: { onSignedOut: (confirmed: boolean) => void }) {
   const { tr } = useWorkspace();
   const [profile, setProfile] = useState<OperatorSession>();
   const [failed, setFailed] = useState(false);
@@ -56,5 +60,13 @@ function ProfileContent() {
     </Card>
   );
   if (!profile) return <p role="status" className="text-sm text-text-secondary">{tr("Loading your profile…", "प्रोफ़ाइल लोड हो रही है…")}</p>;
-  return <OperatorDetails profile={profile} onSaved={setProfile} />;
+  return (
+    <>
+      <OperatorDetails profile={profile} onSaved={setProfile} />
+      <div className="min-w-0 space-y-5">
+        <WorkspacePreferenceCard />
+        <BrowserSessionCard lastLoginAt={profile.last_login_at} onSignedOut={onSignedOut} />
+      </div>
+    </>
+  );
 }

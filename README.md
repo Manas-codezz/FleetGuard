@@ -206,6 +206,12 @@ Open **Risk Assessment** and select the receiving vehicle to see its **Received 
 
 **Sent** means FleetGuard saved the message. The inbox checks for updates every few seconds while the page is visible. Text messages work without a running simulation or paired devices. Use the **V2V hazard alerts** tab for nearby vehicle warnings.
 
+### Manage your operator profile
+
+Apply the latest database migrations and open **Profile** to update your display name, organization, and contact phone. **Workspace preferences** saves theme and language to your account. While signed out, those controls apply to the demo in the current browser.
+
+In **Session settings**, turn off **Keep me signed in on this browser** and save to move the current session into this tab. It survives a reload of that tab. Normal session expiry still applies. Use **Sign out** to end the current session.
+
 ### Pair a simulated device
 
 1. Apply the latest migration and open **Device Registry** on [V2V Communication](http://localhost:3000/dashboard/v2v/operations). Enter a unique device ID and select **Register simulated device**.

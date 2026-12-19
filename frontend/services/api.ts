@@ -6,6 +6,8 @@
  */
 
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { clearBrowserSession, getRememberSession, getSessionToken, storeBrowserSession } from '@/lib/browserSession';
+export { getSessionToken, subscribeToSession } from '@/lib/browserSession';
 import type { DriverConversation, DriverInbox, DriverPeer, DriverText, SendDriverText } from '@/types/driverText';
 import type { GatewayCameraFeed } from '@/types/gatewayCamera';
 import type { SavedWorkspacePreferences, WorkspaceAppearance } from '@/types/workspacePreferences';
@@ -56,23 +58,6 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000';
 
 const DEFAULT_TIMEOUT = 30000; // 30 seconds
-const SESSION_EVENT = 'fleetguard:session';
-
-export function getSessionToken(): string | null {
-  return typeof window === 'undefined' ? null : localStorage.getItem('auth_token');
-}
-
-export function subscribeToSession(onChange: () => void): () => void {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === 'auth_token' || event.key === null) onChange();
-  };
-  window.addEventListener(SESSION_EVENT, onChange);
-  window.addEventListener('storage', onStorage);
-  return () => {
-    window.removeEventListener(SESSION_EVENT, onChange);
-    window.removeEventListener('storage', onStorage);
-  };
-}
 
 export interface OperatorSession {
   id: string;
@@ -110,7 +95,7 @@ class ApiClient {
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
         const token = getSessionToken();
-        if (token) {
+        if (token && !config.headers.has('Authorization')) {
           config.headers.Authorization = `Bearer ${token}`;
         }
         // Add request timestamp for debugging
@@ -147,11 +132,10 @@ class ApiClient {
   setAuthToken(token: string | null): void {
     if (typeof window === 'undefined' || token === getSessionToken()) return;
     if (token) {
-      localStorage.setItem('auth_token', token);
+      storeBrowserSession(token, getRememberSession());
     } else {
-      localStorage.removeItem('auth_token');
+      clearBrowserSession();
     }
-    window.dispatchEvent(new Event(SESSION_EVENT));
   }
 
   getClient(): AxiosInstance {
@@ -199,13 +183,13 @@ class ApiClient {
     return body as T;
   }
 
-  async signIn(email: string, password: string): Promise<void> {
+  async signIn(email: string, password: string, remember = getRememberSession()): Promise<void> {
     const response = await this.client.post<{ access_token: string }>(
       '/api/v1/auth/login',
       new URLSearchParams({ username: email, password }),
       { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
     );
-    this.setAuthToken(response.data.access_token);
+    storeBrowserSession(response.data.access_token, remember);
   }
 
   async registerDriver(email: string, password: string): Promise<void> {
@@ -232,7 +216,7 @@ class ApiClient {
     const token = getSessionToken();
     if (!token) return;
     try {
-      await this.post('/api/v1/auth/logout');
+      await this.client.post('/api/v1/auth/logout', undefined, { headers: { Authorization: `Bearer ${token}` } });
     } finally {
       if (getSessionToken() === token) this.setAuthToken(null);
     }

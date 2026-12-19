@@ -4,6 +4,7 @@ import { useEffect, useId, useState, useSyncExternalStore, type FormEvent } from
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useWorkspace } from "@/components/dashboard/workspacePreferences";
+import { getRememberSession } from "@/lib/browserSession";
 import { apiClient, getSessionToken, subscribeToSession, type OperatorSession } from "@/services/api";
 
 export function useWorkspaceToken() {
@@ -21,8 +22,9 @@ export function WorkspaceAccount({ allowRegistration = false }: { allowRegistrat
   const [error, setError] = useState("");
   const [profileFailed, setProfileFailed] = useState(false);
   const [register, setRegister] = useState(false);
+  const [remember, setRemember] = useState(true);
 
-  useEffect(() => setReady(true), []);
+  useEffect(() => { setRemember(getRememberSession()); setReady(true); }, []);
 
   useEffect(() => {
     let current = true;
@@ -46,7 +48,7 @@ export function WorkspaceAccount({ allowRegistration = false }: { allowRegistrat
       const email = String(form.get("email")).trim();
       const password = String(form.get("password"));
       if (register) await apiClient.registerDriver(email, password);
-      await apiClient.signIn(email, password);
+      await apiClient.signIn(email, password, form.has("remember"));
     } catch (failure) {
       const status = (failure as { response?: { status?: number } })?.response?.status;
       setError(register && status === 409
@@ -98,6 +100,11 @@ export function WorkspaceAccount({ allowRegistration = false }: { allowRegistrat
           <Input id={formId + "-email"} label={tr("Email", "ईमेल")} name="email" type="email" autoComplete="username" disabled={!ready} required />
           <Input id={formId + "-password"} label={tr("Password", "पासवर्ड")} name="password" type="password"
             autoComplete={register ? "new-password" : "current-password"} minLength={register ? 8 : undefined} disabled={!ready} required />
+          <label className="flex min-h-9 items-center gap-2 text-sm">
+            <input type="checkbox" name="remember" checked={remember} disabled={!ready || pending}
+              onChange={(event) => setRemember(event.target.checked)} className="h-4 w-4 accent-primary" />
+            {tr("Keep me signed in on this browser", "इस ब्राउज़र में मुझे साइन इन रखें")}
+          </label>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!ready} loading={pending}>
               {register ? tr("Create driver account", "चालक खाता बनाएँ") : tr("Sign in", "साइन इन करें")}
