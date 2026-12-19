@@ -1,133 +1,90 @@
-"""
-ROADGUARD 360 - Risk Assessment Routes (Build 2/5)
+"""Risk assessment routes for the authenticated simulation."""
 
-Unified risk assessment endpoints.
-Full implementation planned for Build 2 (speed factors) and Build 5 (fusion engine).
-"""
-
-from typing import Optional, List
-from uuid import UUID
 from datetime import datetime
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.routes.auth import get_current_active_user
+from app.api.v1.routes.simulation import Simulation, get_simulation, read_simulation_snapshot, simulation_vehicle_ids
 from app.core.database import get_db
-from app.core.logging import get_logger
-from app.schemas.risk import (
-    RiskAssessment,
-    RiskAssessmentRequest,
-    RiskAssessmentResponse,
-    RiskFactor,
-    RiskLevel,
-)
-
-logger = get_logger(__name__)
+from app.engines.risk_engine import assess_simulated_vehicles
+from app.models.risk import RiskAssessmentRecord
+from app.models.user import User
+from app.models.vehicle import Vehicle
+from app.schemas.risk import RiskAssessmentRequest, RiskLevel, SavedRiskAssessment, SimulationRiskAssessment
+from app.services.risk_history import lock_risk_vehicles, record_risk_assessments, saved_assessment
 
 router = APIRouter()
 
 
-@router.post(
-    "/assessment",
-    response_model=RiskAssessmentResponse,
-    summary="Get unified risk assessment for vehicle",
-)
+@router.get("/simulation", response_model=list[SimulationRiskAssessment])
+async def get_simulation_risk(
+    db: AsyncSession = Depends(get_db), sim: Simulation = Depends(get_simulation),
+):
+    vehicles = await read_simulation_snapshot(db, sim)
+    return await assess_simulated_vehicles(db, vehicles)
+
+
+@router.post("/simulation/refresh", response_model=list[SavedRiskAssessment])
+async def refresh_simulation_risk(
+    db: AsyncSession = Depends(get_db), sim: Simulation = Depends(get_simulation),
+):
+    """Capture any changes from time-based expiry between input events."""
+    vehicle_ids = await simulation_vehicle_ids(db, sim)
+    return await record_risk_assessments(db, await lock_risk_vehicles(db, vehicle_ids))
+
+
+@router.post("/assessment", response_model=SavedRiskAssessment)
 async def get_risk_assessment(
     request: RiskAssessmentRequest,
     db: AsyncSession = Depends(get_db),
+    sim: Simulation = Depends(get_simulation),
 ):
-    """
-    Calculate and return a unified risk assessment.
-
-    Build 2/5 Implementation - Currently returns simulated data.
-    """
-    logger.info("risk_assessment_requested", vehicle_id=str(request.vehicle_id))
-
-    # TODO: Build 2/5 - Implement actual risk fusion engine
-    # Fuse: speed, road conditions, weather, visibility, AI detections, V2V
-    # Calculate risk level (Safe/Caution/Warning/Danger) with documented methodology
-    # Prioritize alerts by severity and relevance
-    # Consistent risk classifications across all modules
-    # Explainable risk factors for each assessment
-
-    return RiskAssessmentResponse(
-        vehicle_id=request.vehicle_id,
-        location=request.location,
-        overall_risk_level=RiskLevel.CAUTION,
-        risk_score=35,
-        factors=[
-            RiskFactor(
-                category="speed",
-                level=RiskLevel.CAUTION,
-                score=40,
-                description="Current speed 15% above recommended for curve",
-                weight=0.3,
-                source="simulated",
-            ),
-            RiskFactor(
-                category="curve",
-                level=RiskLevel.WARNING,
-                score=60,
-                description="Sharp curve ahead (R=85m)",
-                weight=0.25,
-                source="simulated",
-            ),
-            RiskFactor(
-                category="weather",
-                level=RiskLevel.CAUTION,
-                score=30,
-                description="Light rain - reduced visibility and friction",
-                weight=0.2,
-                source="simulated",
-            ),
-            RiskFactor(
-                category="hazard",
-                level=RiskLevel.SAFE,
-                score=10,
-                description="No immediate hazards detected",
-                weight=0.15,
-                source="simulated",
-            ),
-            RiskFactor(
-                category="v2v",
-                level=RiskLevel.SAFE,
-                score=5,
-                description="No V2V alerts in vicinity",
-                weight=0.1,
-                source="simulated",
-            ),
-        ],
-        valid_until=datetime.utcnow(),
-        recommended_actions=[
-            "Reduce speed to 55 km/h before curve",
-            "Increase following distance",
-            "Enable windshield wipers",
-        ],
-    )
+    """Assess the vehicle at its latest saved simulated location."""
+    vehicle_ids = await simulation_vehicle_ids(db, sim, request.vehicle_id)
+    results = await record_risk_assessments(db, await lock_risk_vehicles(db, vehicle_ids))
+    if not results:
+        raise HTTPException(404, "Simulated vehicle with saved telemetry not found")
+    assessment, = results
+    return assessment
 
 
 @router.get(
     "/vehicle/{vehicle_id}/history",
-    response_model=List[RiskAssessment],
+    response_model=list[SavedRiskAssessment],
     summary="Get risk assessment history for vehicle",
 )
 async def get_risk_history(
     vehicle_id: UUID,
-    start_time: Optional[datetime] = Query(None),
-    end_time: Optional[datetime] = Query(None),
+    start_time: datetime | None = Query(None),
+    end_time: datetime | None = Query(None),
     limit: int = Query(100, ge=1, le=1000),
+    alerts_only: bool = False,
     db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_active_user),
 ):
     """Get historical risk assessments for a vehicle."""
-    logger.info("risk_history_requested", vehicle_id=str(vehicle_id))
-
-    # TODO: Build 2/5 - Query database for risk history
-    return []
+    vehicle = await db.get(Vehicle, vehicle_id)
+    if vehicle is None or (vehicle.owner_id != user.id and user.role not in {"authority", "admin"}):
+        raise HTTPException(404, "Vehicle not found")
+    record = RiskAssessmentRecord
+    query = select(record).where(record.vehicle_id == vehicle_id)
+    if start_time is not None:
+        query = query.where(record.created_at >= start_time)
+    if end_time is not None:
+        query = query.where(record.created_at <= end_time)
+    if alerts_only:
+        query = query.where(record.has_alert.is_(True))
+    rows = await db.scalars(query.order_by(record.created_at.desc(), record.id.desc()).limit(limit))
+    return [saved_assessment(row) for row in rows]
 
 
 @router.get(
     "/levels",
-    response_model=List[str],
+    response_model=list[str],
     summary="List all risk levels",
 )
 async def list_risk_levels():
