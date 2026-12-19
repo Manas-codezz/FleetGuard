@@ -1,370 +1,189 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { ArrowRight, Gauge, MessageSquare, RefreshCw, ShieldAlert, TriangleAlert, Truck } from "lucide-react";
+import { DashboardTrend } from "@/components/dashboard/DashboardTrend";
+import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
+import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
+import { WorkspaceHeader } from "@/components/dashboard/WorkspaceHeader";
+import { WorkspaceStat } from "@/components/dashboard/WorkspaceStat";
+import { useWorkspace } from "@/components/dashboard/workspacePreferences";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import {
-  Gauge,
-  Video,
-  MapPin,
-  Brain,
-  Wifi,
-  Shield,
-  TrendingUp,
-  TrendingDown,
-  AlertTriangle,
-  CheckCircle,
-  Clock,
-  Users,
-  Truck,
-  Activity,
-  ExternalLink,
-} from "lucide-react";
+import { Card } from "@/components/ui/Card";
+import { dashboardWindow, readDashboardRisk, readDashboardSpeed, readMessageTrend, readRiskTrend, readSpeedTrend, type DashboardRange, type DailyPoint } from "@/lib/dashboardData";
+import { corridors, readRegisteredTrucks } from "@/lib/fleetRegistry";
 import { cn } from "@/lib/utils";
+import { apiClient } from "@/services/api";
 
-const stats = [
-  {
-    title: "Active Vehicles",
-    value: "24",
-    change: "+3",
-    changeType: "up",
-    icon: Truck,
-    color: "primary",
-    description: "12 drivers, 8 fleet, 4 authority",
-  },
-  {
-    title: "Active Hazards",
-    value: "18",
-    change: "-2",
-    changeType: "down",
-    icon: AlertTriangle,
-    color: "danger",
-    description: "5 critical, 8 high, 5 medium",
-  },
-  {
-    title: "Avg Risk Score",
-    value: "34",
-    change: "-5",
-    changeType: "down",
-    icon: Brain,
-    color: "success",
-    description: "System-wide risk level: Safe",
-  },
-  {
-    title: "V2V Messages/min",
-    value: "1,247",
-    change: "+12%",
-    changeType: "up",
-    icon: Wifi,
-    color: "warning",
-    description: "Mesh network healthy",
-  },
-];
+type Load<T> = (signal: AbortSignal) => Promise<T>;
+type Result<T> = { kind: "ready"; value: T } | { kind: "error" | "idle" | "loading"; value?: undefined };
 
-const quickActions = [
-  { title: "View Live Map", description: "Real-time hazard & vehicle positions", icon: MapPin, href: "/dashboard/map", color: "primary" },
-  { title: "Speed Intelligence", description: "Advisory speeds & curve warnings", icon: Gauge, href: "/dashboard/speed", color: "success" },
-  { title: "Hazard Detection", description: "AI camera feeds & alerts", icon: Video, href: "/dashboard/hazards", color: "danger" },
-  { title: "Risk Assessment", description: "Unified risk scores & factors", icon: Brain, href: "/dashboard/risk", color: "warning" },
-  { title: "V2V Communication", description: "Vehicle mesh network status", icon: Wifi, href: "/dashboard/v2v", color: "info" },
-  { title: "Fleet Overview", description: "Vehicle health & driver behavior", icon: Truck, href: "/dashboard/fleet", color: "primary" },
-];
+function useDashboardResource<T>(load: Load<T> | null, refreshedAt: number): Result<T> {
+  const [settled, setSettled] = useState<{ load: Load<T>; refreshedAt: number; result: Result<T> }>();
+  useEffect(() => {
+    if (!load) return;
+    const controller = new AbortController();
+    void load(controller.signal).then(
+      (value) => { if (!controller.signal.aborted) setSettled({ load, refreshedAt, result: { kind: "ready", value } }); },
+      () => { if (!controller.signal.aborted) setSettled({ load, refreshedAt, result: { kind: "error" } }); },
+    );
+    return () => controller.abort();
+  }, [load, refreshedAt]);
+  if (!load) return { kind: "idle" };
+  if (settled?.load !== load || settled.refreshedAt !== refreshedAt) return { kind: "loading" };
+  return settled.result;
+}
 
-const recentAlerts = [
-  { id: 1, type: "Speed Violation", severity: "high", message: "Vehicle RG-007 exceeded advisory speed by 23 km/h on Curve #442", time: "2 min ago", vehicle: "RG-007" },
-  { id: 2, type: "Hazard Detected", severity: "critical", message: "Pedestrian crossing detected at km 45.2 - Highway 101", time: "5 min ago", vehicle: "RG-012" },
-  { id: 3, type: "V2V Emergency", severity: "critical", message: "Emergency brake broadcast from RG-003 - 3 vehicles alerted", time: "8 min ago", vehicle: "RG-003" },
-  { id: 4, type: "Curve Warning", severity: "medium", message: "Sharp curve ahead (R=85m) - Advisory speed: 45 km/h", time: "12 min ago", vehicle: "RG-019" },
-  { id: 5, type: "Weather Alert", severity: "low", message: "Heavy rain detected on segment HWY-101-A - Visibility reduced to 200m", time: "15 min ago", vehicle: "System" },
-];
+async function readOpenHazardCount(signal: AbortSignal) {
+  const hazards = await apiClient.getHazards({ openOnly: true, pageSize: 1, signal });
+  return hazards.total;
+}
 
-const vehicleStatus = [
-  { id: "RG-001", type: "Car", status: "Active", speed: 87, location: "HWY-101-A km 12.3", risk: "safe", lastUpdate: "10s ago" },
-  { id: "RG-002", type: "Truck", status: "Active", speed: 65, location: "HWY-101-B km 8.7", risk: "caution", lastUpdate: "5s ago" },
-  { id: "RG-003", type: "Car", status: "Emergency", speed: 0, location: "HWY-101-A km 45.2", risk: "danger", lastUpdate: "2s ago" },
-  { id: "RG-004", type: "Motorcycle", status: "Active", speed: 95, location: "HWY-101-C km 3.1", risk: "warning", lastUpdate: "8s ago" },
-  { id: "RG-005", type: "Car", status: "Active", speed: 72, location: "HWY-101-B km 15.4", risk: "safe", lastUpdate: "3s ago" },
-  { id: "RG-006", type: "Truck", status: "Maintenance", speed: 0, location: "Depot", risk: "safe", lastUpdate: "1h ago" },
-];
+export default function DashboardPage() {
+  const token = useWorkspaceToken();
+  return <Dashboard key={token || "signed-out"} signedIn={Boolean(token)} />;
+}
 
-export default function DashboardOverview() {
+function Dashboard({ signedIn }: { signedIn: boolean }) {
+  const { tr, language } = useWorkspace();
+  const [days, setDays] = useState<DashboardRange>(7);
+  const [refreshedAt, setRefreshedAt] = useState(Date.now);
+  const [signIn, setSignIn] = useState(false);
+  const range = useMemo(() => dashboardWindow(days, refreshedAt), [days, refreshedAt]);
+  const fleet = useDashboardResource(signedIn ? readRegisteredTrucks : null, refreshedAt);
+  const hazards = useDashboardResource(signedIn ? readOpenHazardCount : null, refreshedAt);
+  const trucks = fleet.value;
+
+  const getSpeed = useCallback((signal: AbortSignal) => readDashboardSpeed(trucks!, signal), [trucks]);
+  const getRisk = useCallback((signal: AbortSignal) => readDashboardRisk(trucks!, signal), [trucks]);
+  const getSpeedTrend = useCallback((signal: AbortSignal) => readSpeedTrend(trucks!, range, signal), [trucks, range]);
+  const getRiskTrend = useCallback((signal: AbortSignal) => readRiskTrend(trucks!, range, signal), [trucks, range]);
+  const getMessages = useCallback((signal: AbortSignal) => readMessageTrend(trucks!, range, signal), [trucks, range]);
+
+  const speed = useDashboardResource(trucks ? getSpeed : null, refreshedAt);
+  const risk = useDashboardResource(trucks ? getRisk : null, refreshedAt);
+  const speedTrend = useDashboardResource(trucks ? getSpeedTrend : null, refreshedAt);
+  const riskTrend = useDashboardResource(trucks ? getRiskTrend : null, refreshedAt);
+  const messageTrend = useDashboardResource(trucks ? getMessages : null, refreshedAt);
+
+  const resources = [fleet, hazards, speed, risk, speedTrend, riskTrend, messageTrend];
+  const error = resources.some(({ kind }) => kind === "error");
+  const pending = resources.some(({ kind }) => kind === "loading");
+  const onRoute = trucks?.filter(({ status }) => status === "on_route").length;
+  const messages = messageTrend.value?.reduce((total, { value }) => total + (value ?? 0), 0);
+  const rate = new Intl.NumberFormat(language === "hi" ? "hi-IN" : "en-IN", { maximumFractionDigits: 1 });
+  const count = new Intl.NumberFormat(language === "hi" ? "hi-IN" : "en-IN", { maximumFractionDigits: 0 });
+  const day = new Intl.DateTimeFormat(language === "hi" ? "hi-IN" : "en-IN", { month: "short", day: "numeric", timeZone: "Asia/Kolkata" });
+  const display = (value: number | null | undefined) => value == null ? "—" : count.format(value);
+  const refreshLabel = error ? tr("Retry dashboard data", "डैशबोर्ड डेटा फिर लोड करें") : tr("Refresh dashboard", "डैशबोर्ड रीफ़्रेश करें");
+  const refresh = () => setRefreshedAt(Date.now());
+  const riskRows = risk.value?.corridors ?? corridors.map(({ code, name }) => ({ id: code, name, score: null }));
+  const chartStatus = (trend: Result<DailyPoint[]>, empty: string) => {
+    if (!signedIn) return tr("Sign in to view recorded activity.", "रिकॉर्ड की गई गतिविधि देखने के लिए साइन इन करें।");
+    if (trend.kind === "error" || fleet.kind === "error") return tr("Could not load chart data.", "चार्ट डेटा लोड नहीं हो सका।");
+    if (trend.kind !== "ready") return tr("Loading chart…", "चार्ट लोड हो रहा है…");
+    return empty;
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-display-md font-bold text-text-primary">Dashboard Overview</h1>
-          <p className="text-body-lg text-text-secondary mt-1">
-            Real-time monitoring of vehicle fleet, hazards, and road intelligence
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <Badge variant="success" dot size="lg">System Online</Badge>
-          <Badge variant="primary" size="md">Simulated Data</Badge>
-        </div>
-      </div>
+    <div className="fleet-dashboard space-y-5">
+      <WorkspaceHeader title={["Dashboard", "डैशबोर्ड"]} description={[
+        "Track fleet activity, road risk and vehicle-to-vehicle communications.",
+        "बेड़े की गतिविधि, सड़क जोखिम और वाहन संदेश देखें।",
+      ]} />
 
-      {/* Stats Grid */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {stats.map((stat) => (
-          <Card key={stat.title} variant="elevated" padding="lg" className="relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-current to-transparent opacity-20" style={{ backgroundColor: `var(--color-${stat.color})` }} />
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center", `bg-${stat.color}/10`)}>
-                  <stat.icon className={cn("w-5 h-5", `text-${stat.color}-light`)} />
-                </div>
-                <Badge variant={stat.color as any} size="sm">{stat.changeType === "up" ? "↑" : "↓"} {stat.change}</Badge>
-              </div>
-              <CardTitle className="text-body-md text-text-secondary">{stat.title}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-end justify-between">
-                <div>
-                  <div className="text-display-lg font-bold text-text-primary">{stat.value}</div>
-                  <p className="text-body-sm text-text-secondary mt-1">{stat.description}</p>
-                </div>
-                <div className={cn("w-12 h-12 rounded-xl flex items-center justify-center", `bg-${stat.color}/10`)}>
-                  <TrendingUp className={cn("w-6 h-6", `text-${stat.color}-light`)} />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      {!signedIn && (
+        <Card padding="sm" className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-text-secondary">{tr("Sign in to view fleet activity.", "बेड़े की गतिविधि देखने के लिए साइन इन करें।")}</p>
+          <Button type="button" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
+        </Card>
+      )}
 
-      {/* Main Content Grid */}
-      <div className="grid lg:grid-cols-3 gap-6">
-        {/* Left Column - Alerts & Vehicles */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Recent Alerts */}
-          <Card variant="elevated" padding="none">
-            <CardHeader className="p-6 border-b border-border">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle>Recent Alerts</CardTitle>
-                  <p className="text-body-sm text-text-secondary mt-1">Live safety notifications across the network</p>
-                </div>
-                <Button variant="ghost" size="sm" iconRight={<ExternalLink className="w-4 h-4" />}>
-                  View All
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="divide-y divide-border">
-                {recentAlerts.map((alert) => (
-                  <div key={alert.id} className="p-4 hover:bg-background-elevated/50 transition-colors flex flex-col sm:flex-row sm:items-center gap-4">
-                    <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0", `bg-${alert.severity}/10`)}>
-                      {alert.severity === "critical" && <AlertTriangle className={cn("w-5 h-5", `text-${alert.severity}-light`)} />}
-                      {alert.severity === "high" && <Shield className={cn("w-5 h-5", `text-${alert.severity}-light`)} />}
-                      {alert.severity === "medium" && <Activity className={cn("w-5 h-5", `text-${alert.severity}-light`)} />}
-                      {alert.severity === "low" && <Clock className={cn("w-5 h-5", `text-${alert.severity}-light`)} />}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <Badge variant={alert.severity as any} size="sm">{alert.type}</Badge>
-                        <span className="font-medium text-text-primary">{alert.message}</span>
-                      </div>
-                      <div className="flex items-center gap-3 mt-1 text-body-sm text-text-muted">
-                        <span className="flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          {alert.time}
-                        </span>
-                        <span className="flex items-center gap-1">
-                          <Truck className="w-3.5 h-3.5" />
-                          {alert.vehicle}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Vehicle Status */}
-          <Card variant="elevated" padding="none">
-            <CardHeader className="p-6 border-b border-border">
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle>Vehicle Fleet Status</CardTitle>
-                  <p className="text-body-sm text-text-secondary mt-1">Real-time telemetry from all connected vehicles</p>
-                </div>
-                <Button variant="ghost" size="sm" iconRight={<ExternalLink className="w-4 h-4" />}>
-                  View Fleet
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="border-b border-border bg-background-elevated/50">
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Vehicle</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Type</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Status</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Speed</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Risk</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Location</th>
-                      <th className="px-6 py-3 text-left text-caption font-medium text-text-muted uppercase tracking-wider">Updated</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border">
-                    {vehicleStatus.map((vehicle) => (
-                      <tr key={vehicle.id} className="hover:bg-background-elevated/50 transition-colors">
-                        <td className="px-6 py-4 font-medium text-text-primary">{vehicle.id}</td>
-                        <td className="px-6 py-4 text-text-secondary">{vehicle.type}</td>
-                        <td className="px-6 py-4">
-                          <Badge variant={
-                            vehicle.status === "Active" ? "success" :
-                            vehicle.status === "Emergency" ? "danger" :
-                            vehicle.status === "Maintenance" ? "warning" : "neutral"
-                          } size="sm">{vehicle.status}</Badge>
-                        </td>
-                        <td className="px-6 py-4 font-mono text-text-primary">{vehicle.speed} km/h</td>
-                        <td className="px-6 py-4">
-                          <Badge variant={vehicle.risk as any} size="sm" dot>
-                            {vehicle.risk.charAt(0).toUpperCase() + vehicle.risk.slice(1)}
-                          </Badge>
-                        </td>
-                        <td className="px-6 py-4 text-text-secondary max-w-xs truncate">{vehicle.location}</td>
-                        <td className="px-6 py-4 text-text-muted">{vehicle.lastUpdate}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Right Column - Quick Actions & System Health */}
-        <div className="space-y-6">
-          {/* Quick Actions */}
-          <Card variant="elevated" padding="lg">
-            <CardHeader>
-              <CardTitle>Quick Actions</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {quickActions.map((action) => (
-                <Button
-                  key={action.title}
-                  variant="outline"
-                  className="w-full justify-start gap-3 hover:border-current hover:bg-current/5"
-                  style={{ borderColor: `var(--color-${action.color})`, color: `var(--color-${action.color})` }}
-                  asChild
-                >
-                  <a href={action.href}>
-                    <div className={cn("w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0", `bg-${action.color}/10`)}>
-                      <action.icon className={cn("w-5 h-5", `text-${action.color}-light`)} />
-                    </div>
-                    <div className="text-left">
-                      <div className="font-medium text-text-primary">{action.title}</div>
-                      <div className="text-body-sm text-text-secondary">{action.description}</div>
-                    </div>
-                    <ExternalLink className="w-5 h-5 text-text-muted ml-auto" />
-                  </a>
-                </Button>
-              ))}
-            </CardContent>
-          </Card>
-
-          {/* System Health */}
-          <Card variant="elevated" padding="lg">
-            <CardHeader>
-              <CardTitle>System Health</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-body-sm font-medium text-text-secondary">API Latency</span>
-                  <span className="text-body-sm font-mono text-success-light">42ms</span>
-                </div>
-                <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                  <div className="h-full bg-success rounded-full" style={{ width: "15%" }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-body-sm font-medium text-text-secondary">WebSocket Connections</span>
-                  <span className="text-body-sm font-mono text-primary-light">24/24</span>
-                </div>
-                <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                  <div className="h-full bg-primary rounded-full" style={{ width: "100%" }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-body-sm font-medium text-text-secondary">AI Detection Pipeline</span>
-                  <span className="text-body-sm font-mono text-warning-light">Operational</span>
-                </div>
-                <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                  <div className="h-full bg-warning rounded-full" style={{ width: "85%" }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-body-sm font-medium text-text-secondary">V2V Mesh Network</span>
-                  <span className="text-body-sm font-mono text-success-light">Healthy</span>
-                </div>
-                <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                  <div className="h-full bg-success rounded-full" style={{ width: "95%" }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-body-sm font-medium text-text-secondary">Database</span>
-                  <span className="text-body-sm font-mono text-success-light">Connected</span>
-                </div>
-                <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                  <div className="h-full bg-success rounded-full" style={{ width: "100%" }} />
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-body-sm font-medium text-text-secondary">Redis Cache</span>
-                  <span className="text-body-sm font-mono text-success-light">Connected</span>
-                </div>
-                <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                  <div className="h-full bg-success rounded-full" style={{ width: "100%" }} />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Build Progress */}
-          <Card variant="elevated" padding="lg">
-            <CardHeader>
-              <CardTitle>Build Progress</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {[
-                { name: "Build 1: Foundation", progress: 100, color: "success" },
-                { name: "Build 2: Speed Intelligence", progress: 75, color: "primary" },
-                { name: "Build 3: AI Detection", progress: 30, color: "danger" },
-                { name: "Build 4: Authority Dashboard", progress: 10, color: "warning" },
-                { name: "Build 5: V2V Integration", progress: 0, color: "neutral" },
-              ].map((build) => (
-                <div key={build.name}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-body-sm font-medium text-text-primary">{build.name}</span>
-                    <span className="text-body-sm font-mono text-text-secondary">{build.progress}%</span>
-                  </div>
-                  <div className="h-2 bg-background-elevated rounded-full overflow-hidden">
-                    <div
-                      className={cn("h-full rounded-full transition-all duration-500", `bg-${build.color}`)}
-                      style={{ width: `${build.progress}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-text-secondary">
+          {tr("Fleet snapshot and saved activity · may include simulation data", "बेड़े की स्थिति और सहेजी गई गतिविधि · सिमुलेशन डेटा शामिल हो सकता है")}
+        </p>
+        <div className="flex max-w-full items-center gap-2">
+          {signedIn && (
+            <Button type="button" variant="secondary" className="h-11 w-11 shrink-0 p-0" aria-label={refreshLabel} title={refreshLabel}
+              disabled={pending && !error} onClick={refresh}><RefreshCw size={16} aria-hidden /></Button>
+          )}
+          <select className="min-h-11 min-w-0 rounded-xl border border-border bg-background px-3 text-sm text-text-primary"
+            aria-label={tr("Chart time range", "चार्ट समय सीमा")} value={days} onChange={(event) => setDays(event.target.value === "30" ? 30 : 7)}>
+            <option value={7}>{tr("Last 7 days", "पिछले 7 दिन")}</option>
+            <option value={30}>{tr("Last 30 days", "पिछले 30 दिन")}</option>
+          </select>
         </div>
       </div>
+
+      {error && <p role="alert" className="text-sm text-danger-light">{tr("Some dashboard data could not be loaded. Use Refresh to retry.", "कुछ डैशबोर्ड डेटा लोड नहीं हो सका। फिर कोशिश करने के लिए रीफ़्रेश करें।")}</p>}
+      {pending && !error && <p role="status" className="sr-only">{tr("Loading dashboard data…", "डैशबोर्ड डेटा लोड हो रहा है…")}</p>}
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-busy={pending}>
+        <WorkspaceStat title={tr("Total trucks", "कुल ट्रक")} value={display(trucks?.length)}
+          note={onRoute === undefined ? tr("Registered vehicles", "पंजीकृत वाहन") : tr(count.format(onRoute) + " on route", count.format(onRoute) + " मार्ग पर")} icon={Truck} />
+        <WorkspaceStat title={tr("Avg. speed", "औसत गति")} value={<>{display(speed.value)} <small className="text-sm text-text-secondary">km/h</small></>}
+          note={tr("Latest readings · trucks on route", "मार्ग पर ट्रकों की नवीनतम रीडिंग")} icon={Gauge} />
+        <WorkspaceStat title={tr("Active hazards", "सक्रिय खतरे")} value={display(hazards.value)}
+          note={tr("Open road reports", "खुली सड़क रिपोर्टें")} icon={TriangleAlert} />
+        <WorkspaceStat title={tr("Avg. risk score", "औसत जोखिम स्कोर")} value={<>{display(risk.value?.score)}<small className="text-sm text-text-secondary"> / 100</small></>}
+          note={tr("Latest saved truck assessments", "ट्रकों के नवीनतम सहेजे गए आकलन")} icon={ShieldAlert} />
+        <WorkspaceStat title={tr("V2V messages", "V2V संदेश")} value={display(messages)}
+          note={tr("In selected period", "चुनी गई अवधि में")} icon={MessageSquare} />
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        <DashboardTrend title={tr("Average speed", "औसत गति")} unit="km/h" values={speedTrend.value} color="#8b5cf6"
+          date={day.format} number={rate.format} status={chartStatus(speedTrend, tr("No speed readings in this period.", "इस अवधि में गति रीडिंग उपलब्ध नहीं है।"))} />
+        <DashboardTrend title={tr("Risk score", "जोखिम स्कोर")} unit={tr("Score / 100", "स्कोर / 100")} values={riskTrend.value} color="#e8799a" limit={100}
+          date={day.format} number={rate.format} status={chartStatus(riskTrend, tr("No risk assessments in this period.", "इस अवधि में जोखिम आकलन उपलब्ध नहीं है।"))} />
+        <DashboardTrend title={tr("V2V activity", "V2V गतिविधि")} unit={tr("Messages per day", "प्रतिदिन संदेश")} values={messages ? messageTrend.value : undefined} color="var(--dashboard-v2v)" wholeNumbers
+          date={day.format} number={count.format} status={chartStatus(messageTrend, tr("No truck messages in this period.", "इस अवधि में ट्रक संदेश उपलब्ध नहीं हैं।"))} />
+      </div>
+
+      <Card padding="none" className="p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">{tr("Risk assessment", "जोखिम आकलन")}</h2>
+            <p className="text-sm text-text-secondary">{tr("Highest latest saved truck score by corridor.", "मार्ग के अनुसार ट्रकों का उच्चतम नवीनतम सहेजा गया स्कोर।")}</p>
+          </div>
+          <Button asChild variant="secondary" className="min-h-11 px-3.5">
+            <Link href="/dashboard/notifications">{tr("View alerts", "अलर्ट देखें")} <ArrowRight size={16} aria-hidden /></Link>
+          </Button>
+        </div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          {riskRows.map(({ id, name, score }) => {
+            const label = name || tr("Unknown corridor", "अज्ञात मार्ग");
+            return (
+              <div key={id} className="min-w-0 rounded-xl border border-border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="break-words font-medium">{label}</span>
+                  <Badge className={cn("max-w-full border-transparent text-xs font-semibold",
+                    score === null ? "bg-background-elevated text-text-secondary" :
+                      score >= 75 ? "bg-rose-500/10 dashboard-risk-high" : score > 0 ? "bg-amber-500/10 dashboard-risk-medium" : "bg-emerald-500/10 dashboard-risk-low")}>
+                    {score === null ? "—" : display(score) + " / 100"}
+                  </Badge>
+                </div>
+                {score === null ? (
+                  <p className="mt-2 text-xs text-text-secondary">
+                    {risk.kind === "loading" || fleet.kind === "loading" ? tr("Loading assessment…", "आकलन लोड हो रहा है…")
+                      : risk.kind === "error" || fleet.kind === "error" ? tr("Assessment unavailable", "आकलन उपलब्ध नहीं है")
+                        : tr("No saved assessment", "सहेजा गया आकलन उपलब्ध नहीं है")}
+                  </p>
+                ) : <progress className="mt-2 h-2 w-full accent-violet-600" aria-label={tr(label + " risk", label + " जोखिम")} value={score} max={100} />}
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {signIn && (
+        <WorkspaceDialog title={tr("Sign in", "साइन इन करें")} closeLabel={tr("Close", "बंद करें")} onClose={() => setSignIn(false)}>
+          <WorkspaceAccount />
+        </WorkspaceDialog>
+      )}
     </div>
   );
 }
-
-
-

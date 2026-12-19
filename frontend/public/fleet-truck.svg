@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="410" height="195" viewBox="0 0 410 195" color="#c4b5fd">
+  <defs>
+    <pattern id="fleet-grid" width="21" height="21" patternUnits="userSpaceOnUse">
+      <path d="M 21 0 L 0 0 0 21" fill="none" stroke="currentColor" stroke-opacity=".15"/>
+    </pattern>
+    <radialGradient id="fleet-glow">
+      <stop stop-color="#a78bfa" stop-opacity=".4"/>
+      <stop offset="1" stop-color="#7c3aed" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="250" cy="101" rx="161" ry="90" fill="url(#fleet-glow)"/>
+  <path d="M28 8H410V188H28Z" fill="url(#fleet-grid)"/>
+  <g stroke="currentColor" fill="none" stroke-width="1.5">
+    <path d="M88 64l30-18h164v80H88zM88 64h169l25-18m-25 18v62M110 79h125m-125 12h125m-125 12h125M282 73h31l39 34v27l-15 12H85v-20h197zM292 81h17l26 23h-43zM295 116h12m31 10h14M78 160h291M40 174h354"/>
+    <circle cx="125" cy="145" r="15" fill="#1f1637"/><circle cx="125" cy="145" r="6"/>
+    <circle cx="166" cy="145" r="15" fill="#1f1637"/><circle cx="166" cy="145" r="6"/>
+    <circle cx="319" cy="145" r="15" fill="#1f1637"/><circle cx="319" cy="145" r="6"/>
+    <path d="M62 62h17M53 75h26m278-22h18m-9-9v18M69 110h12m279 48h16" opacity=".6"/>
+  </g>
+</svg>
