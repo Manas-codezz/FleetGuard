@@ -27,13 +27,13 @@ export function FinalCTA() {
 
         <p className="text-body-lg text-text-secondary mb-12 max-w-2xl mx-auto">
           Join us in creating the world's most intelligent road safety platform.
-          Whether you're a driver, fleet operator, road authority, or technology partner — there's a place for you in the ROADGUARD 360 ecosystem.
+          Whether you're a driver, fleet operator, road authority, or technology partner — there's a place for you in the Fleet Guard ecosystem.
         </p>
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
           <Button size="xl" variant="primary" asChild>
-            <a href="/dashboard/fleet">
-              Launch Fleet Sentinel
+            <a href="/dashboard">
+              Open Fleet Guard
               <ArrowRight className="w-5 h-5" />
             </a>
           </Button>

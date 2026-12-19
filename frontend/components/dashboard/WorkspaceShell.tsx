@@ -8,6 +8,7 @@ import {
   MapPinned, MessageSquare, Moon, Settings, Sparkles, Sun, Truck, UserRound, Video, Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { BrandMark } from "@/components/layout/BrandMark";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { useWorkspace, WorkspacePreferences } from "@/components/dashboard/workspacePreferences";
@@ -129,12 +130,10 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
         {tr("Skip to content", "मुख्य सामग्री पर जाएँ")}
       </a>
       <aside className={cn("workspace-sidebar sticky top-0 z-20 flex h-dvh w-16 shrink-0 flex-col border-r border-border", collapsed ? "md:w-[72px]" : "md:w-60")}>
-        <Link href="/dashboard/fleet" aria-label="Fleet Sentinel" className="workspace-brand flex min-h-[88px] shrink-0 items-center gap-3 px-2 md:px-3">
-          <span className={cn("workspace-logo mx-auto grid h-10 w-10 shrink-0 place-items-center rounded-xl border text-white", !collapsed && "md:mx-0")}>
-            <Truck size={21} aria-hidden />
-          </span>
+        <Link href="/dashboard" aria-label="Fleet Guard dashboard" className="workspace-brand flex min-h-[88px] shrink-0 items-center gap-3 px-2 md:px-3">
+          <BrandMark className={cn("mx-auto h-10 w-10 shrink-0", !collapsed && "md:mx-0")} />
           <span className={cn("min-w-0 flex-col", railLabel)}>
-            <span className="font-semibold tracking-tight">Fleet Sentinel</span>
+            <span className="font-semibold tracking-tight">Fleet Guard</span>
             <span className="text-sm text-text-secondary">{tr("Operations console", "संचालन कंसोल")}</span>
           </span>
         </Link>

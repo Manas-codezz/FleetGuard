@@ -78,7 +78,7 @@ export function DashboardPreview() {
             <div>
               <h3 className="text-heading-lg font-semibold text-text-primary mb-4">Responsive Across All Devices</h3>
               <p className="text-body-lg text-text-secondary mb-8">
-                The ROADGUARD 360 dashboard adapts seamlessly from desktop command centers to tablet field units and mobile driver displays.
+                The Fleet Guard dashboard adapts seamlessly from desktop command centers to tablet field units and mobile driver displays.
                 Touch-optimized controls, responsive layouts, and progressive disclosure ensure usability everywhere.
               </p>
               <div className="flex flex-wrap gap-4">

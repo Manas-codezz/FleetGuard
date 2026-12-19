@@ -4,7 +4,8 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
-import { Menu, X, Shield, Car, Zap, MapPin } from "lucide-react";
+import { Menu, X, Car, Zap, MapPin } from "lucide-react";
+import { BrandMark } from "@/components/layout/BrandMark";
 
 const navItems = [
   { href: "#platform", label: "Platform" },
@@ -38,14 +39,9 @@ export function Navbar() {
     >
       <nav className="max-w-7xl mx-auto px-6" aria-label="Main navigation">
         <div className="flex items-center justify-between h-16 lg:h-20">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="ROADGUARD 360 Home">
-            <div className="relative">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary to-primary-dark flex items-center justify-center">
-                <Shield className="w-5 h-5 text-white" />
-              </div>
-              <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-success rounded-full border-2 border-background" />
-            </div>
-            <span className="text-heading-lg font-bold text-text-primary">ROADGUARD 360</span>
+          <Link href="/" className="flex items-center gap-2.5" aria-label="Fleet Guard home">
+            <BrandMark />
+            <span className="text-heading-lg font-bold text-text-primary">Fleet Guard</span>
           </Link>
 
           <div className="hidden lg:flex items-center gap-8">
@@ -65,7 +61,7 @@ export function Navbar() {
               Dashboard
             </Link>
             <Button variant="primary" size="md" asChild>
-              <Link href="/dashboard/fleet">Launch Fleet Sentinel</Link>
+              <Link href="/dashboard">Open Fleet Guard</Link>
             </Button>
           </div>
 
@@ -98,7 +94,7 @@ export function Navbar() {
                 Dashboard
               </Link>
               <Button variant="primary" size="md" className="w-full" asChild>
-                <Link href="/dashboard/fleet" onClick={() => setIsMobileMenuOpen(false)}>Launch Fleet Sentinel</Link>
+                <Link href="/dashboard" onClick={() => setIsMobileMenuOpen(false)}>Open Fleet Guard</Link>
               </Button>
             </div>
           </div>

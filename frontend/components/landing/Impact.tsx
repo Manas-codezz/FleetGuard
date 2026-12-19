@@ -134,7 +134,7 @@ export function Impact() {
           <div className="max-w-3xl mx-auto">
             <h3 className="text-heading-lg font-semibold text-text-primary mb-4">Our Commitment</h3>
             <p className="text-body-lg text-text-secondary mb-8">
-              ROADGUARD 360 is built on the principle that technology should save lives, not just collect data.
+              Fleet Guard is built on the principle that technology should save lives, not just collect data.
               Every feature is measured against one metric: does it reduce the probability of a crash?
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4">

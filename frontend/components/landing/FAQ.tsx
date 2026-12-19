@@ -7,9 +7,9 @@ import { cn } from "@/lib/utils";
 
 const faqs = [
   {
-    question: "What is ROADGUARD 360?",
+    question: "What is Fleet Guard?",
     answer:
-      "ROADGUARD 360 is an AI-powered intelligent road safety platform that combines dynamic speed intelligence, computer vision hazard detection, vehicle-to-vehicle communication, and unified risk assessment to prevent accidents on rural roads and highways.",
+      "Fleet Guard is an AI-powered intelligent road safety platform that combines dynamic speed intelligence, computer vision hazard detection, vehicle-to-vehicle communication, and unified risk assessment to prevent accidents on rural roads and highways.",
   },
   {
     question: "How does the speed intelligence work?",

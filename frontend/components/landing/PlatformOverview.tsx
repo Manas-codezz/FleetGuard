@@ -102,7 +102,7 @@ export function PlatformOverview() {
             Five Integrated Modules, One Unified Safety Platform
           </h2>
           <p className="text-body-lg text-text-secondary">
-            ROADGUARD 360 combines speed intelligence, AI detection, V2V communication,
+            Fleet Guard combines speed intelligence, AI detection, V2V communication,
             risk assessment, and authority tools into a single platform that works together seamlessly.
           </p>
         </div>
