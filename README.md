@@ -141,6 +141,8 @@ The deployment keeps simulator state, signed-out access token revocations, and s
 
 ### Deploy the signed-in app on Vercel
 
+Open the [hosted Fleet Guard dashboard](https://fleetguard-hackathon.vercel.app/dashboard/) to create a driver account and run the signed-in simulation.
+
 `vercel.json` routes the Next.js dashboard and the FastAPI container through one hostname. The container includes the CPU detector and pinned YOLOv8n weights. The separate public replay can continue running independently.
 
 1. Create or link a Vercel project at the repository root. Connect a managed PostgreSQL database such as Neon to its Production environment.
