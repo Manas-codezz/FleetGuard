@@ -57,7 +57,8 @@ function VehicleMarker({ vehicle, onClick }: { vehicle: Vehicle; onClick: () => 
     <CircleMarker
       center={[vehicle.lat, vehicle.lng]}
       radius={9}
-      pathOptions={{ className: "simulation-vehicle-marker", color: "#fff", fillColor: color, fillOpacity: 0.95, weight: 2 }}
+      className="simulation-vehicle-marker"
+      pathOptions={{ color: "#fff", fillColor: color, fillOpacity: 0.95, weight: 2 }}
       eventHandlers={{ click: onClick }}
     >
       <Popup>
@@ -85,8 +86,8 @@ function HazardMarker({ hazard, onClick }: { hazard: Hazard; onClick: () => void
   const color = severityColors[hazard.severity] || "#ff4444";
 
   return (
-    <CircleMarker center={[hazard.lat, hazard.lng]} radius={8}
-      pathOptions={{ className: "hazard-marker", color, fillColor: color, fillOpacity: hazard.record.status === "acknowledged" ? 0.45 : 0.9 }}
+    <CircleMarker center={[hazard.lat, hazard.lng]} radius={8} className="hazard-marker"
+      pathOptions={{ color, fillColor: color, fillOpacity: hazard.record.status === "acknowledged" ? 0.45 : 0.9 }}
       eventHandlers={{ click: onClick }}>
       <Popup>
         <div className="p-2 min-w-[200px]">
@@ -207,8 +208,8 @@ export default function MapView({
       {showHeatmap && vehicles.length > 0 && <HeatmapLayer vehicles={vehicles} />}
 
       {advisoryPoint && (
-        <CircleMarker center={[advisoryPoint.lat, advisoryPoint.lng]} radius={9}
-          pathOptions={{ className: "advisory-location-marker", color: "#a78bfa", fillColor: "#7c3aed", fillOpacity: 0.9 }}>
+        <CircleMarker center={[advisoryPoint.lat, advisoryPoint.lng]} radius={9} className="advisory-location-marker"
+          pathOptions={{ color: "#a78bfa", fillColor: "#7c3aed", fillOpacity: 0.9 }}>
           <Popup>Saved speed advisory location</Popup>
         </CircleMarker>
       )}
