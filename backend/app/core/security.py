@@ -85,34 +85,11 @@ def decode_token(token: str, expected_type: Literal["access", "refresh"] = "acce
             token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
         )
         claims = TokenData(**payload)
-        if claims.type != expected_type or is_token_blacklisted(token):
+        if claims.type != expected_type:
             return None
         return claims
     except (JWTError, ValueError):
         return None
-
-
-def verify_token(token: str) -> bool:
-    """Verify if a token is valid."""
-    return decode_token(token) is not None
-
-
-_token_blacklist: dict[str, datetime] = {}
-
-
-def blacklist_token(token: str, expires_at: datetime) -> None:
-    """Add token to blacklist."""
-    now = datetime.now(timezone.utc)
-    expired = [value for value, expiry in _token_blacklist.items() if expiry <= now]
-    for value in expired:
-        _token_blacklist.pop(value, None)
-    _token_blacklist[token] = expires_at
-
-
-def is_token_blacklisted(token: str) -> bool:
-    """Check if token is blacklisted."""
-    expires_at = _token_blacklist.get(token)
-    return expires_at is not None and expires_at > datetime.now(timezone.utc)
 
 
 def create_token_pair(

@@ -4,12 +4,15 @@ ROADGUARD 360 - Authentication Routes
 Authentication and authorization endpoints.
 """
 
+from datetime import datetime, timezone
+from hashlib import sha256
 from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status, Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -19,8 +22,8 @@ from app.core.security import (
     get_password_hash,
     create_token_pair,
     decode_token,
-    blacklist_token,
 )
+from app.models.session import RevokedAccessToken
 from app.models.user import User
 from app.schemas.auth import (
     OperatorProfile,
@@ -57,6 +60,9 @@ async def get_current_user(
 
     payload = decode_token(token)
     if payload is None:
+        raise credentials_exception
+    revoked = await db.get(RevokedAccessToken, sha256(token.encode()).digest())
+    if revoked is not None:
         raise credentials_exception
 
     user_id = payload.sub
@@ -232,11 +238,15 @@ async def refresh_token(
 async def logout(
     token: str = Depends(oauth2_scheme),
     _user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
 ):
     """Logout user by blacklisting the token."""
     payload = decode_token(token)
     if payload is not None:
-        blacklist_token(token, payload.exp)
+        await db.execute(delete(RevokedAccessToken).where(RevokedAccessToken.expires_at < datetime.now(timezone.utc)))
+        await db.execute(insert(RevokedAccessToken).values(
+            fingerprint=sha256(token.encode()).digest(), expires_at=payload.exp,
+        ).on_conflict_do_nothing())
     return {"message": "Successfully logged out"}
 
 
