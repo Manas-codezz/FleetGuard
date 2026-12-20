@@ -135,9 +135,26 @@ Use a Linux host with Docker Compose and a hostname that points to that host. Th
 3. Open `https://<your-hostname>/ready` and check that `ready` is true. Open `/dashboard/`, create a driver account, and follow **Run your first simulation**. The API applies migrations before it starts serving requests. `FLEETGUARD_ENABLE_SIMULATION=true` enables the signed-in simulator for this deployment.
 4. To enable camera inference, place the trusted YOLO weights in the host directory specified by `FLEETGUARD_MODELS_DIR`, then set `FLEETGUARD_MODEL_PATH` to the file inside `/models`. Recreate the backend after changing those settings.
 
-The deployment uses one backend worker for the in-memory live simulator and keeps saved data in the Compose database volume. Back up PostgreSQL before upgrades. A regular `docker compose down` preserves the database and certificate volumes.
+The deployment keeps simulator state, signed-out access token revocations, and saved history in PostgreSQL. Back up PostgreSQL before upgrades. A regular `docker compose down` preserves the database and certificate volumes.
 
 [Caddy automatic HTTPS documentation](https://caddyserver.com/docs/automatic-https)
+
+### Deploy the signed-in app on Vercel
+
+`vercel.json` routes the Next.js dashboard and the FastAPI container through one hostname. The container includes the CPU detector and pinned YOLOv8n weights. The separate public replay can continue running independently.
+
+1. Create or link a Vercel project at the repository root. Connect a managed PostgreSQL database such as Neon to its Production environment.
+2. Set `ENVIRONMENT=production`, `DEBUG=false`, `ALLOW_HOSTED_SIMULATION=true`, `PORT=8000`, and `CORS_ORIGINS` to the exact public HTTPS origin. Add `SECRET_KEY` as a secret with a unique value and `DATABASE_URL` as a secret with the direct PostgreSQL connection URL. Use the `postgresql+asyncpg://` scheme and `?ssl=verify-full` for Neon. The backend image uses the system CA bundle.
+3. Apply migrations once before deploying or upgrading the app. Export the target `DATABASE_URL` in your shell, then build and run the migration container without printing credentials.
+
+   ```bash
+   docker build --target vercel -f backend/Dockerfile -t fleetguard-vercel .
+   docker run --rm --env DATABASE_URL fleetguard-vercel alembic -c backend/alembic.ini upgrade head
+   ```
+
+4. Deploy with `vercel deploy --prod` from a clean checkout. Check `/ready`, then open `/dashboard/`, create a driver account, and follow **Run your first simulation**. Use a short camera clip smaller than 4 MB to leave room for the multipart upload headers within Vercel's request limit.
+
+[Vercel Services](https://vercel.com/docs/services) · [Postgres on Vercel](https://vercel.com/docs/postgres) · [Vercel Functions limits](https://vercel.com/docs/functions/limitations)
 
 ### Option B · Run the backend and frontend directly
 
