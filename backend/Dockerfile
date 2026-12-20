@@ -35,7 +35,7 @@ RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
 # Production stage
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-bookworm AS production
 
 WORKDIR /app
 
@@ -52,7 +52,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-ENV PYTHONPATH="/app/backend"
+ENV PYTHONPATH="/app/backend:/app"
 
 # Create non-root user
 RUN groupadd -r appuser && useradd -r -g appuser appuser
@@ -73,3 +73,12 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # Run application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+# Vercel builds the final stage and cannot mount a local model directory.
+FROM production AS vercel
+ADD --checksum=sha256:f59b3d833e2ff32e194b5bb8e08d211dc7c5bdf144b90d2c8412c47ccfc83b36 --chmod=444 https://github.com/ultralytics/assets/releases/download/v8.2.0/yolov8n.pt /app/yolov8n.pt
+ENV YOLO_MODEL_PATH=/app/yolov8n.pt \
+    YOLO_CONFIG_DIR=/tmp/fleetguard-yolo \
+    PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt \
+    OMP_NUM_THREADS=2 \
+    MKL_NUM_THREADS=2

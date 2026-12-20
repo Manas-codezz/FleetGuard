@@ -44,6 +44,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+      target: production
     container_name: roadguard-backend
     environment:
       - ENVIRONMENT=development

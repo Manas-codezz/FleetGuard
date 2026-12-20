@@ -87,3 +87,4 @@ hardware-bridge/esp32/gateway_config.py
 *.temp
 .cache/
 *.tgz
+.vercel
