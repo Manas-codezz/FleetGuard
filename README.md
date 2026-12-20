@@ -60,7 +60,7 @@ Use Docker Compose for the quickest setup. The development simulation works with
 
 ### Replay the eight-truck hackathon demo
 
-**Judges can [open the public Fleet Guard demo](https://fleetguard-hackathon.vigilanteucalyptus8.chatgpt.site/dashboard/) in any modern browser.** The hosted dashboard uses eight fictional trucks and requires no installation or account.
+**Judges can [open the public Fleet Guard demo on Vercel](https://fleetguard-demo.vercel.app/) in any modern browser.** The hosted dashboard uses eight fictional trucks and requires no installation or account. The [original public replay](https://fleetguard-hackathon.vigilanteucalyptus8.chatgpt.site/dashboard/) is still available.
 
 Select **Replay from start**. The same eight fictional trucks update every five seconds in a 90-second loop. **Pause demo** freezes the current scene while you move between pages. The timeline and scene buttons pause playback at the chosen point.
 
@@ -80,7 +80,16 @@ npm run dev
 
 Open the [local dashboard](http://localhost:3000/dashboard) while signed out. To build the hosted edition, run `npm run build:demo` from `frontend/` after installing dependencies. Publish the generated `frontend/out/` folder on a static host that serves directory index pages, then open `/dashboard/`.
 
-Sign in to switch to the account workspace. Use the full-stack instructions below for saved telemetry, camera analysis, and registered devices. See the [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md).
+To update the public Vercel deployment, build the hosted edition first. From the repository root, stage only the exported files and the demo configuration outside the checkout, then deploy to the `fleetguard-demo` project.
+
+```bash
+demo_dir=$(mktemp -d)
+cp -R frontend/out/. "$demo_dir/"
+cp deploy/vercel-demo.json "$demo_dir/vercel.json"
+(cd "$demo_dir" && npx --yes vercel@69.6.0 deploy --project fleetguard-demo --scope prakhyat-patils-projects --prod --archive=tgz --yes)
+```
+
+Use the [signed-in Fleet Guard app](https://fleetguard-hackathon.vercel.app/dashboard/) for saved telemetry, camera analysis, and registered devices. The full-stack instructions below cover running that app locally. See the [product implementation plan](docs/FLEET_GUARD_PRODUCT_PLAN.md).
 
 ### Option A · Docker Compose
 
