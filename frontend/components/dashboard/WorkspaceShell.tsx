@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bell, TrendingUp, ChevronLeft, ChevronRight, CircleHelp, Globe,
@@ -12,6 +11,7 @@ import { BrandMark } from "@/components/layout/BrandMark";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
 import { DemoWorkspace } from "@/components/dashboard/DemoWorkspace";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
+import { WorkspaceLink } from "@/components/dashboard/WorkspaceLink";
 import { useWorkspace, WorkspacePreferences } from "@/components/dashboard/workspacePreferences";
 import type { WorkspaceAppearance } from "@/types/workspacePreferences";
 import { cn } from "@/lib/utils";
@@ -61,7 +61,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 }
 
 function WorkspaceChrome({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const pathname = usePathname().replace(/\/$/, "");
   const previousPath = useRef(pathname);
   const main = useRef<HTMLElement>(null);
   const { theme, language, save, saving, state, tr } = useWorkspace();
@@ -138,19 +138,19 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
         {tr("Skip to content", "मुख्य सामग्री पर जाएँ")}
       </a>
       <aside className={cn("workspace-sidebar sticky top-0 z-20 flex h-dvh w-16 shrink-0 flex-col border-r border-border", collapsed ? "md:w-[72px]" : "md:w-60")}>
-        <Link href="/dashboard" aria-label="Fleet Guard dashboard" className="workspace-brand flex min-h-[88px] shrink-0 items-center gap-3 px-2 md:px-3">
+        <WorkspaceLink href="/dashboard" aria-label="Fleet Guard dashboard" className="workspace-brand flex min-h-[88px] shrink-0 items-center gap-3 px-2 md:px-3">
           <BrandMark className={cn("mx-auto h-10 w-10 shrink-0", !collapsed && "md:mx-0")} />
           <span className={cn("min-w-0 flex-col", railLabel)}>
             <span className="font-semibold tracking-tight">Fleet Guard</span>
             <span className="text-sm text-text-secondary">{tr("Operations console", "संचालन कंसोल")}</span>
           </span>
-        </Link>
+        </WorkspaceLink>
         <nav aria-label={tr("Main navigation", "मुख्य नेविगेशन")} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2.5 pb-3 md:px-3">
           {groups.map(({ title, items }) => (
             <div key={title[0]} className="space-y-1">
               <p className={cn("px-2.5 pb-1 text-xs font-semibold uppercase tracking-widest text-primary-light", railLabel)}>{tr(title[0], title[1])}</p>
               {items.filter(({ path }) => !publicDemo || path !== "/dashboard/profile").map(({ path, name, icon: Icon }) => (
-                <Link key={path} href={path} title={tr(name[0], name[1])} aria-label={tr(name[0], name[1])}
+                <WorkspaceLink key={path} href={path} title={tr(name[0], name[1])} aria-label={tr(name[0], name[1])}
                   aria-current={pathname === path ? "page" : undefined} className={row}>
                   <Icon size={18} className="shrink-0" aria-hidden />
                   <span className={railLabel}>{tr(name[0], name[1])}</span>
@@ -159,7 +159,7 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
                       {notifications}
                     </span>
                   )}
-                </Link>
+                </WorkspaceLink>
               ))}
             </div>
           ))}
@@ -226,7 +226,10 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
           {dialog === "account" && <WorkspaceAccount />}
           {dialog === "tools" && (
             <div className="grid gap-1">
-              {tools.map(([path, en, hi]) => <Link key={path} href={path} onClick={() => setDialog(null)} className="workspace-nav-row rounded-xl px-3 py-2.5 text-sm">{tr(en, hi)}</Link>)}
+              {tools.map(([path, en, hi]) => (
+                <WorkspaceLink key={path} href={path} onClick={publicDemo ? undefined : () => setDialog(null)}
+                  className="workspace-nav-row rounded-xl px-3 py-2.5 text-sm">{tr(en, hi)}</WorkspaceLink>
+              ))}
             </div>
           )}
         </WorkspaceDialog>

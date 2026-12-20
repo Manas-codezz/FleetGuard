@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
+import { WorkspaceLink } from "@/components/dashboard/WorkspaceLink";
 import Image from "next/image";
 import { CorridorMap } from "@/components/dashboard/CorridorMap";
 import { DemoPage, DemoTable, DemoTruckPicker } from "@/components/dashboard/DemoPage";
@@ -80,7 +80,7 @@ export function DemoLiveFeed() {
           <Badge variant="neutral">{tr("Sample image", "नमूना चित्र")}</Badge>
           <h2 className="mt-2 text-xl font-semibold">{event?.title ?? tr("Waiting for the next event", "अगली घटना की प्रतीक्षा")}</h2>
           {event && <p className="mt-2 text-sm text-text-secondary">{event.id} · {event.sender} · {event.group}</p>}
-          <Link className="mt-3 inline-block text-sm text-primary-light underline" href="/dashboard/map">{tr("Open Live Map", "लाइव मानचित्र खोलें")}</Link>
+          <WorkspaceLink className="mt-3 inline-block text-sm text-primary-light underline" href="/dashboard/map">{tr("Open Live Map", "लाइव मानचित्र खोलें")}</WorkspaceLink>
         </div>
       </Card>
       <RoadEvents feed />
