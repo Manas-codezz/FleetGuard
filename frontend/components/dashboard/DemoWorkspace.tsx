@@ -10,6 +10,7 @@ import { useWorkspace } from "@/components/dashboard/workspacePreferences";
 import { DEMO_STEP_MS, DEMO_TOTAL_STEPS, demoCheckpoints, demoSnapshot, demoTrucks, type DemoSnapshot } from "@/lib/demoFleet";
 
 const clockKey = "fleet-guard-demo-clock";
+const truckKey = "fleet-guard-demo-truck";
 type Clock = { origin: number; elapsed: number; runningFrom: number | null };
 type DemoState = {
   snapshot: DemoSnapshot;
@@ -50,8 +51,13 @@ export function DemoWorkspace({ children }: { children: ReactNode }) {
   const token = useWorkspaceToken();
   const [clock, setClock] = useState<Clock>({ origin: 0, elapsed: 0, runningFrom: null });
   const [tick, setTick] = useState(0);
-  const [selectedTruck, selectTruck] = useState(demoTrucks[0].id);
+  const [selectedTruck, setSelectedTruck] = useState(demoTrucks[0].id);
   useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem(truckKey);
+      if (saved && demoTrucks.some(({ id }) => id === saved)) setSelectedTruck(saved);
+    } catch { /* Use the in-memory selection when storage is unavailable. */ }
+
     function sync() {
       const now = Date.now();
       const next = readClock(now);
@@ -80,6 +86,10 @@ export function DemoWorkspace({ children }: { children: ReactNode }) {
   const step = tick % DEMO_TOTAL_STEPS;
   const runStartedAt = clock.origin + (tick - step) * DEMO_STEP_MS;
   const snapshot = useMemo(() => demoSnapshot(step, runStartedAt), [step, runStartedAt]);
+  function selectTruck(id: string) {
+    setSelectedTruck(id);
+    try { sessionStorage.setItem(truckKey, id); } catch { /* In-memory mode. */ }
+  }
   function apply(next: Clock) {
     saveClock(next);
     setClock(next);
