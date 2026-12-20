@@ -7,7 +7,7 @@ All environment variables are defined here with validation.
 
 from functools import lru_cache
 from typing import List, Optional
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -106,6 +106,7 @@ class Settings(BaseSettings):
     # SIMULATION
     # ============================================
     SIMULATION_ENABLED: bool = True
+    ALLOW_HOSTED_SIMULATION: bool = False
     SIMULATION_VEHICLE_COUNT: int = 10
     SIMULATION_UPDATE_INTERVAL_MS: int = 1000
     SIMULATION_MAP_BOUNDS_NORTH: float = 40.8
@@ -156,12 +157,18 @@ class Settings(BaseSettings):
             return [origin.strip() for origin in v.split(",")]
         return v
 
-    @field_validator("SECRET_KEY")
-    @classmethod
-    def validate_secret_key(cls, v: str) -> str:
-        if v == "dev-secret-key-change-in-production" and not v.startswith("dev-"):
+    @property
+    def simulation_available(self) -> bool:
+        return self.SIMULATION_ENABLED and (self.ENVIRONMENT == "development" or self.ALLOW_HOSTED_SIMULATION)
+
+    @model_validator(mode="after")
+    def validate_deployment_secret(self):
+        if self.ENVIRONMENT != "development" and (
+            self.SECRET_KEY == "dev-secret-key-change-in-production"
+            or "change-in-production" in self.SECRET_KEY.lower()
+        ):
             raise ValueError("SECRET_KEY must be changed in production")
-        return v
+        return self
 
 
 @lru_cache

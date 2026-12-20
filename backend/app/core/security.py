@@ -5,8 +5,8 @@ JWT token handling, password hashing, and authentication utilities.
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Dict, Any
-from uuid import UUID
+from typing import Optional, Dict, Any, Literal
+from uuid import UUID, uuid4
 
 from jose import JWTError, jwt
 from passlib.context import CryptContext
@@ -27,6 +27,7 @@ class TokenData(BaseModel):
     vehicle_id: Optional[UUID] = None
     exp: datetime
     iat: datetime
+    type: Literal["access", "refresh"] = "access"
 
 
 class Token(BaseModel):
@@ -59,7 +60,7 @@ def create_access_token(
         expire = datetime.now(timezone.utc) + timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc)})
+    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc), "type": "access", "jti": uuid4().hex})
     encoded_jwt = jwt.encode(
         to_encode, settings.SECRET_KEY, algorithm=settings.ALGORITHM
     )
@@ -77,14 +78,17 @@ def create_refresh_token(data: Dict[str, Any]) -> str:
     return encoded_jwt
 
 
-def decode_token(token: str) -> Optional[TokenData]:
+def decode_token(token: str, expected_type: Literal["access", "refresh"] = "access") -> Optional[TokenData]:
     """Decode and validate a JWT token."""
     try:
         payload = jwt.decode(
             token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
         )
-        return TokenData(**payload)
-    except JWTError:
+        claims = TokenData(**payload)
+        if claims.type != expected_type or is_token_blacklisted(token):
+            return None
+        return claims
+    except (JWTError, ValueError):
         return None
 
 
@@ -93,18 +97,22 @@ def verify_token(token: str) -> bool:
     return decode_token(token) is not None
 
 
-# Token blacklist (in production, use Redis)
-_token_blacklist: set[str] = set()
+_token_blacklist: dict[str, datetime] = {}
 
 
-def blacklist_token(token: str) -> None:
+def blacklist_token(token: str, expires_at: datetime) -> None:
     """Add token to blacklist."""
-    _token_blacklist.add(token)
+    now = datetime.now(timezone.utc)
+    expired = [value for value, expiry in _token_blacklist.items() if expiry <= now]
+    for value in expired:
+        _token_blacklist.pop(value, None)
+    _token_blacklist[token] = expires_at
 
 
 def is_token_blacklisted(token: str) -> bool:
     """Check if token is blacklisted."""
-    return token in _token_blacklist
+    expires_at = _token_blacklist.get(token)
+    return expires_at is not None and expires_at > datetime.now(timezone.utc)
 
 
 def create_token_pair(

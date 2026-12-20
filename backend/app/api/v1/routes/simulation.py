@@ -79,7 +79,7 @@ _simulations: dict[UUID, Simulation] = {}
 
 
 async def get_simulation(user: User = Depends(get_current_active_user)) -> Simulation:
-    if settings.ENVIRONMENT != "development" or not settings.SIMULATION_ENABLED:
+    if not settings.simulation_available:
         raise HTTPException(404, "Simulation is disabled")
     if user.id not in _simulations:
         _simulations[user.id] = Simulation(

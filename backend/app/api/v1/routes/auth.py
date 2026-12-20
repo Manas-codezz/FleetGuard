@@ -198,8 +198,8 @@ async def refresh_token(
     db: AsyncSession = Depends(get_db),
 ):
     """Refresh access token using refresh token."""
-    payload = decode_token(request.refresh_token)
-    if payload is None or payload.get("type") != "refresh":
+    payload = decode_token(request.refresh_token, expected_type="refresh")
+    if payload is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
@@ -231,9 +231,12 @@ async def refresh_token(
 )
 async def logout(
     token: str = Depends(oauth2_scheme),
+    _user: User = Depends(get_current_active_user),
 ):
     """Logout user by blacklisting the token."""
-    blacklist_token(token)
+    payload = decode_token(token)
+    if payload is not None:
+        blacklist_token(token, payload.exp)
     return {"message": "Successfully logged out"}
 
 

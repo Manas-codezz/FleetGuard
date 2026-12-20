@@ -163,7 +163,7 @@ async def heartbeat(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_active_user),
 ):
-    if settings.ENVIRONMENT != "development" or not settings.SIMULATION_ENABLED:
+    if not settings.simulation_available:
         raise HTTPException(404, "Simulation is disabled")
     row, _ = await read_owned_device(db, user, device_id, lock=True)
     if row.device_type != DeviceType.SIMULATED.value or row.vehicle_id is None:
