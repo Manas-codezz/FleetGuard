@@ -3,7 +3,7 @@
 **AI-Powered Intelligent Road Safety and Predictive Hazard Management Platform**
 
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Next.js](https://img.shields.io/badge/Next.js-14-black)](https://nextjs.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.110-green)](https://fastapi.tiangolo.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue)](https://www.postgresql.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-blue)](https://www.typescriptlang.org/)
@@ -41,7 +41,7 @@ This document contains:
 ┌─────────────────────────────────────────────────────────────────┐
 │                      Fleet Guard PLATFORM                     │
 ├─────────────────────────────────────────────────────────────────┤
-│  Frontend (Next.js 14)     │  Backend (FastAPI)                │
+│  Frontend (Next.js 16)     │  Backend (FastAPI)                │
 │  ├── Driver Dashboard      │  ├── Core Services                │
 │  ├── Authority Dashboard   │  ├── Speed Engine                 │
 │  └── Fleet Dashboard       │  ├── Risk Engine                  │
@@ -120,9 +120,28 @@ Sign in to switch to the account workspace. Use the full-stack instructions belo
 
 The development stack uses host ports `3000`, `8000`, `5432`, and `6379`. If a port is already in use, stop the conflicting service or adjust the published port and any matching local API or database URLs.
 
+### Deploy the signed-in app
+
+Use a Linux host with Docker Compose and a hostname that points to that host. The production stack serves the dashboard and API through the same HTTPS origin and keeps PostgreSQL on the private container network. Keep the judge-facing static site on its existing URL.
+
+1. Clone the repository on the host and copy `.env.production.example` to `.env.production`. Set `FLEETGUARD_SITE` to the hostname and `FLEETGUARD_ORIGIN` to its full HTTPS URL. Generate two independent values with `openssl rand -hex 32`. Put one in `FLEETGUARD_SECRET_KEY` and the other in `FLEETGUARD_DB_PASSWORD`. Keep `.env.production` private and retain it across deploys.
+2. Allow inbound TCP ports 80 and 443 for the gateway. Start the stack from the repository root.
+
+   ```bash
+   docker compose --env-file .env.production -f compose.production.yml up --build -d
+   docker compose --env-file .env.production -f compose.production.yml ps
+   ```
+
+3. Open `https://<your-hostname>/ready` and check that `ready` is true. Open `/dashboard/`, create a driver account, and follow **Run your first simulation**. The API applies migrations before it starts serving requests. `FLEETGUARD_ENABLE_SIMULATION=true` enables the signed-in simulator for this deployment.
+4. To enable camera inference, place the trusted YOLO weights in the host directory specified by `FLEETGUARD_MODELS_DIR`, then set `FLEETGUARD_MODEL_PATH` to the file inside `/models`. Recreate the backend after changing those settings.
+
+The deployment uses one backend worker for the in-memory live simulator and keeps saved data in the Compose database volume. Back up PostgreSQL before upgrades. A regular `docker compose down` preserves the database and certificate volumes.
+
+[Caddy automatic HTTPS documentation](https://caddyserver.com/docs/automatic-https)
+
 ### Option B · Run the backend and frontend directly
 
-Install Python 3.11 and Node.js 20 or later. Clone the repository as shown above. Start PostgreSQL 16 and Redis 7. If you have Docker, run only the data services from the repository root.
+Install Python 3.11 and Node.js 20.9 or later. Clone the repository as shown above. Start PostgreSQL 16 and Redis 7. If you have Docker, run only the data services from the repository root.
 
 ```bash
 docker compose up -d db redis
@@ -260,7 +279,7 @@ The clip analyzer samples up to 20 frames and saves frames with detections. The 
 
 ```
 roadguard-360/
-├── frontend/                 # Next.js 14 Application
+├── frontend/                 # Next.js application
 │   ├── app/                  # App Router pages
 │   ├── components/           # Reusable UI components
 │   ├── hooks/                # Custom React hooks
