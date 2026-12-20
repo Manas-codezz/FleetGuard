@@ -79,7 +79,7 @@ class DataSource(str, Enum):
 
 class AIDetectionBase(BaseModel):
     """Base AI detection schema."""
-    detection_id: str
+    detection_id: str = Field(max_length=50)
     vehicle_id: UUID
     camera_id: UUID
     timestamp: datetime
@@ -87,7 +87,7 @@ class AIDetectionBase(BaseModel):
     location: Optional[HazardPoint] = None
     detections: List[DetectionResult] = Field(default_factory=list)
     processing_time_ms: float
-    model_version: str
+    model_version: str = Field(max_length=50)
     source: DataSource = DataSource.AI_DETECTION
 
 

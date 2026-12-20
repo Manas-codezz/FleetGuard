@@ -59,6 +59,9 @@ def test_detection_uses_matching_telemetry_and_leaves_unlocated_frames_unmapped(
                 "hazard_severity": "high",
             }],
         }
+        for field in ("detection_id", "model_version"):
+            invalid = client.post("/api/v1/ai/detections", headers=driver, json=payload | {field: "x" * 51})
+            assert invalid.status_code == 422, invalid.text
         detected = client.post("/api/v1/ai/detections", headers=driver, json=payload)
         assert detected.status_code == 201, detected.text
         assert detected.json()["location"] == vehicle["location"]
