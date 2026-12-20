@@ -10,11 +10,21 @@ import { useWorkspace } from "@/components/dashboard/workspacePreferences";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { apiClient, type OperatorSession } from "@/services/api";
+import { publicDemo } from "@/lib/publicDemo";
 
 export default function ProfilePage() {
   const token = useWorkspaceToken();
   const { tr } = useWorkspace();
   const [signedOut, setSignedOut] = useState<"confirmed" | "local">();
+  if (publicDemo) return (
+    <div className="max-w-xl space-y-5">
+      <WorkspaceHeader title={["Demo settings", "डेमो सेटिंग्स"]} description={[
+        "Choose the display theme and language for this browser.",
+        "इस ब्राउज़र के लिए थीम और भाषा चुनें।",
+      ]} />
+      <WorkspacePreferenceCard />
+    </div>
+  );
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <WorkspaceHeader title={["Profile", "प्रोफ़ाइल"]} description={[

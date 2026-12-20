@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/Button";
+import { publicDemo } from "@/lib/publicDemo";
 import { Badge } from "@/components/ui/Badge";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
@@ -127,7 +128,7 @@ export function DemoBanner() {
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" variant="ghost" disabled={!ready} onClick={toggle}>{paused ? tr("Resume demo", "डेमो फिर चलाएँ") : tr("Pause demo", "डेमो रोकें")}</Button>
           <Button type="button" size="sm" variant="secondary" disabled={!ready} onClick={replay}>{tr("Replay from start", "शुरुआत से चलाएँ")}</Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>
+          {!publicDemo && <Button type="button" size="sm" variant="secondary" onClick={() => setSignIn(true)}>{tr("Sign in", "साइन इन करें")}</Button>}
         </div>
       </div>
       <label className="block space-y-1 text-sm text-text-secondary">

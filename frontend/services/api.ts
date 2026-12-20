@@ -6,6 +6,7 @@
  */
 
 import axios, { AxiosInstance, AxiosError, InternalAxiosRequestConfig } from 'axios';
+import { publicDemo } from '@/lib/publicDemo';
 import { clearBrowserSession, getRememberSession, getSessionToken, storeBrowserSession } from '@/lib/browserSession';
 export { getSessionToken, subscribeToSession } from '@/lib/browserSession';
 import type { DriverConversation, DriverInbox, DriverPeer, DriverText, SendDriverText } from '@/types/driverText';
@@ -94,6 +95,7 @@ class ApiClient {
     // Request interceptor - add auth token
     this.client.interceptors.request.use(
       (config: InternalAxiosRequestConfig) => {
+        if (publicDemo) throw new Error('The public demo uses browser-local data.');
         const token = getSessionToken();
         if (token && !config.headers.has('Authorization')) {
           config.headers.Authorization = `Bearer ${token}`;

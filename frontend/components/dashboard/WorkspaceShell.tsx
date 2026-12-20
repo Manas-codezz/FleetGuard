@@ -15,6 +15,7 @@ import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { useWorkspace, WorkspacePreferences } from "@/components/dashboard/workspacePreferences";
 import type { WorkspaceAppearance } from "@/types/workspacePreferences";
 import { cn } from "@/lib/utils";
+import { publicDemo } from "@/lib/publicDemo";
 import { hazardStatusChanged } from "@/lib/notificationsData";
 import { apiClient } from "@/services/api";
 
@@ -148,7 +149,7 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
           {groups.map(({ title, items }) => (
             <div key={title[0]} className="space-y-1">
               <p className={cn("px-2.5 pb-1 text-xs font-semibold uppercase tracking-widest text-primary-light", railLabel)}>{tr(title[0], title[1])}</p>
-              {items.map(({ path, name, icon: Icon }) => (
+              {items.filter(({ path }) => !publicDemo || path !== "/dashboard/profile").map(({ path, name, icon: Icon }) => (
                 <Link key={path} href={path} title={tr(name[0], name[1])} aria-label={tr(name[0], name[1])}
                   aria-current={pathname === path ? "page" : undefined} className={row}>
                   <Icon size={18} className="shrink-0" aria-hidden />
@@ -163,9 +164,9 @@ function WorkspaceChrome({ children }: { children: ReactNode }) {
             </div>
           ))}
           <div className="space-y-1 border-t border-border pt-3">
-            <button type="button" className={row} aria-haspopup="dialog" aria-label={accountLabel} title={accountLabel} onClick={() => setDialog("account")}>
+            {!publicDemo && <button type="button" className={row} aria-haspopup="dialog" aria-label={accountLabel} title={accountLabel} onClick={() => setDialog("account")}>
               <UserRound size={18} className="shrink-0" aria-hidden /><span className={railLabel}>{accountLabel}</span>
-            </button>
+            </button>}
             <button type="button" className={row} aria-haspopup="dialog" aria-label={tr("Operations tools", "संचालन उपकरण")} title={tr("Operations tools", "संचालन उपकरण")} onClick={() => setDialog("tools")}>
               <Wrench size={18} className="shrink-0" aria-hidden /><span className={railLabel}>{tr("Operations tools", "संचालन उपकरण")}</span>
             </button>

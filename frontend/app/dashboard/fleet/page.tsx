@@ -5,6 +5,7 @@ import Image from "next/image";
 import { ChevronRight, Package, Plus, Radio, Route, Search, Settings, Truck } from "lucide-react";
 import { AddTruckDialog, TruckDetailsDialog } from "@/components/dashboard/FleetTruckDialogs";
 import { WorkspaceAccount, useWorkspaceToken } from "@/components/dashboard/WorkspaceAccount";
+import { publicDemo } from "@/lib/publicDemo";
 import { DemoBanner, useDemoWorkspace } from "@/components/dashboard/DemoWorkspace";
 import { WorkspaceDialog } from "@/components/dashboard/WorkspaceDialog";
 import { WorkspaceHeader } from "@/components/dashboard/WorkspaceHeader";
@@ -140,8 +141,10 @@ function FleetRegistry({ signedIn }: { signedIn: boolean }) {
         {message && <p role="status" className="border-b border-border px-5 py-3 text-sm fleet-good">{message}</p>}
         {!signedIn && (
           <div className="space-y-3 p-5">
-            <p className="text-sm text-text-secondary">{tr("These registrations and drivers are fictional. Sign in to manage your own fleet.", "ये पंजीकरण और चालक काल्पनिक हैं। अपना बेड़ा प्रबंधित करने के लिए साइन इन करें।")}</p>
-            <Button type="button" variant="secondary" onClick={() => setDialog("account")}>{tr("Sign in", "साइन इन करें")}</Button>
+            <p className="text-sm text-text-secondary">{publicDemo
+              ? tr("These registrations and drivers are fictional.", "ये पंजीकरण और चालक काल्पनिक हैं।")
+              : tr("These registrations and drivers are fictional. Sign in to manage your own fleet.", "ये पंजीकरण और चालक काल्पनिक हैं। अपना बेड़ा प्रबंधित करने के लिए साइन इन करें।")}</p>
+            {!publicDemo && <Button type="button" variant="secondary" onClick={() => setDialog("account")}>{tr("Sign in", "साइन इन करें")}</Button>}
           </div>
         )}
         {signedIn && fleet === "loading" && <p role="status" className="p-5 text-sm text-text-secondary">{tr("Loading trucks…", "ट्रक लोड हो रहे हैं…")}</p>}

@@ -1,3 +1,5 @@
+import { publicDemo } from "@/lib/publicDemo";
+
 const TOKEN_KEY = "auth_token";
 const REMEMBER_KEY = "fleetguard:remember-session";
 const TAB_SESSION_KEY = "fleetguard:tab-session";
@@ -16,6 +18,7 @@ function isTabSession() {
 }
 
 export function getSessionToken() {
+  if (publicDemo) return null;
   return readStorage(isTabSession() ? "sessionStorage" : "localStorage", TOKEN_KEY);
 }
 

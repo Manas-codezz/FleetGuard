@@ -1,9 +1,11 @@
+const publicDemo = process.env.NEXT_PUBLIC_FLEETGUARD_DEMO === '1';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  output: 'standalone',
-  images: {
-    domains: ['localhost'],
+  output: publicDemo ? 'export' : 'standalone',
+  trailingSlash: publicDemo,
+  images: publicDemo ? { unoptimized: true } : {
     remotePatterns: [
       {
         protocol: 'http',
@@ -13,7 +15,7 @@ const nextConfig = {
       },
     ],
   },
-  async rewrites() {
+  rewrites: publicDemo ? undefined : async function () {
     return [
       {
         source: '/api/backend/:path*',
