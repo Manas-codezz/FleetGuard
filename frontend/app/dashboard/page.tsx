@@ -131,7 +131,8 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
         <WorkspaceStat title={tr("Active hazards", "सक्रिय खतरे")} value={metric(demo?.hazards ?? hazards.value)}
           note={tr("Open road reports", "खुली सड़क रिपोर्टें")} icon={TriangleAlert} />
         <WorkspaceStat title={tr("Avg. risk score", "औसत जोखिम स्कोर")} value={<>{metric(demo?.risk ?? risk.value?.score)}<small className="text-sm text-text-secondary"> / 100</small></>}
-          note={tr("Latest saved truck assessments", "ट्रकों के नवीनतम सहेजे गए आकलन")} icon={ShieldAlert} />
+          note={demo ? tr("Simulated truck assessments", "ट्रकों के सिमुलेटेड आकलन")
+            : tr("Latest saved truck assessments", "ट्रकों के नवीनतम सहेजे गए आकलन")} icon={ShieldAlert} />
         <WorkspaceStat title={tr("V2V messages", "V2V संदेश")} value={metric(messages)}
           note={tr("In selected period", "चुनी गई अवधि में")} icon={MessageSquare} />
       </div>
@@ -149,7 +150,9 @@ function Dashboard({ signedIn }: { signedIn: boolean }) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">{tr("Risk assessment", "जोखिम आकलन")}</h2>
-            <p className="text-sm text-text-secondary">{tr("Highest latest saved truck score by corridor.", "मार्ग के अनुसार ट्रकों का उच्चतम नवीनतम सहेजा गया स्कोर।")}</p>
+            <p className="text-sm text-text-secondary">{demo
+              ? tr("Highest simulated truck score by corridor.", "मार्ग के अनुसार ट्रकों का उच्चतम सिमुलेटेड स्कोर।")
+              : tr("Highest latest saved truck score by corridor.", "मार्ग के अनुसार ट्रकों का उच्चतम नवीनतम सहेजा गया स्कोर।")}</p>
           </div>
           <Button asChild variant="secondary" className="min-h-11 px-3.5">
             <Link href="/dashboard/notifications">{tr("View alerts", "अलर्ट देखें")} <ArrowRight size={16} aria-hidden /></Link>

@@ -115,7 +115,9 @@ export function demoDashboard(days: number[], snapshot: DemoSnapshot) {
   }));
   return {
     speed, risk, corridorRisk, hazards: hazards.filter(({ active }) => active).length,
-    speedTrend: trend(speed, 7), riskTrend: trend(risk, 12), messages,
+    speedTrend: trend(speed, 7),
+    riskTrend: trend(risk, 12).map(({ day, value }) => ({ day, value: Math.max(0, Math.min(100, value)) })),
+    messages,
     messageCount,
   };
 }
