@@ -55,7 +55,8 @@ import type {
 // CONFIGURATION
 // ============================================
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const SAME_ORIGIN = process.env.NEXT_PUBLIC_SAME_ORIGIN === '1';
+const API_BASE_URL = SAME_ORIGIN ? '' : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8000';
 
 const DEFAULT_TIMEOUT = 30000; // 30 seconds
@@ -712,9 +713,9 @@ export class WebSocketService {
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
   private reconnectDelay = 1000;
-  private url: string;
+  private url?: string;
 
-  constructor(url: string = `${WS_BASE_URL}/ws`) {
+  constructor(url?: string) {
     this.url = url;
   }
 
@@ -727,7 +728,8 @@ export class WebSocketService {
       return;
     }
 
-    this.ws = new WebSocket(this.url);
+    const defaultOrigin = SAME_ORIGIN ? window.location.origin.replace(/^http/, 'ws') : WS_BASE_URL;
+    this.ws = new WebSocket(this.url ?? `${defaultOrigin}/ws`);
 
     this.ws.onopen = () => {
       console.log('[WS] Connected');

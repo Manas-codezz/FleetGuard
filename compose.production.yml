@@ -1,0 +1,75 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fleetguard
+      POSTGRES_DB: fleetguard
+      POSTGRES_PASSWORD: ${FLEETGUARD_DB_PASSWORD:?Set a URL-safe PostgreSQL password}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U fleetguard -d fleetguard"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      SECRET_KEY: ${FLEETGUARD_SECRET_KEY:?Set a unique application secret}
+      CORS_ORIGINS: ${FLEETGUARD_ORIGIN:?Set the full public HTTPS origin}
+      DATABASE_URL: postgresql+asyncpg://fleetguard:${FLEETGUARD_DB_PASSWORD:?Set a URL-safe PostgreSQL password}@db:5432/fleetguard
+      DATABASE_POOL_SIZE: 5
+      DATABASE_MAX_OVERFLOW: 5
+      ALLOW_HOSTED_SIMULATION: ${FLEETGUARD_ENABLE_SIMULATION:-false}
+      YOLO_MODEL_PATH: ${FLEETGUARD_MODEL_PATH:-}
+      YOLO_CONFIG_DIR: /tmp/fleetguard-yolo
+      OMP_NUM_THREADS: 2
+      MKL_NUM_THREADS: 2
+    volumes:
+      - ${FLEETGUARD_MODELS_DIR:-./deploy/models}:/models:ro
+    command:
+      - sh
+      - -ec
+      - |
+        alembic -c backend/alembic.ini upgrade head
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_SAME_ORIGIN: "1"
+    restart: unless-stopped
+
+  gateway:
+    image: caddy:2-alpine
+    environment:
+      FLEETGUARD_SITE: ${FLEETGUARD_SITE:?Set the hostname served by the gateway}
+    ports:
+      - "${FLEETGUARD_HTTP_BIND:-80}:80"
+      - "${FLEETGUARD_HTTPS_BIND:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  database:
+  certificates:
+  caddy_config:

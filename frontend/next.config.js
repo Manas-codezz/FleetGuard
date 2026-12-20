@@ -1,4 +1,5 @@
 const publicDemo = process.env.NEXT_PUBLIC_FLEETGUARD_DEMO === '1';
+const sameOrigin = process.env.NEXT_PUBLIC_SAME_ORIGIN === '1';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -15,7 +16,7 @@ const nextConfig = {
       },
     ],
   },
-  rewrites: publicDemo ? undefined : async function () {
+  rewrites: publicDemo || sameOrigin ? undefined : async function () {
     return [
       {
         source: '/api/backend/:path*',
