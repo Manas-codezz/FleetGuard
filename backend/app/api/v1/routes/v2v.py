@@ -9,7 +9,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.routes.auth import get_current_active_user
-from app.api.v1.routes.simulation import Simulation, get_simulation
+from app.api.v1.routes.simulation import Simulation, get_simulation, get_simulation_for_update
 from app.core.database import get_db
 from app.core.geo import distance_m
 from app.models.hazard import HazardEvent
@@ -140,36 +140,32 @@ async def get_simulation_v2v_context(
 async def send_v2v_message(
     request: DirectHazardMessage,
     db: AsyncSession = Depends(get_db),
-    sim: Simulation = Depends(get_simulation),
+    sim: Simulation = Depends(get_simulation_for_update),
 ):
-    async with sim.lock:
-        now, sender, nearby = await share_context(db, sim, request.sender_vehicle_id)
-        peers = [(peer, meters) for peer, meters in nearby if peer.vehicle_id == request.recipient_vehicle_id]
-        if not peers:
-            raise HTTPException(409, "Recipient is outside the active sharing range")
-        records, sent = await deliver_hazard(db, sender, peers, request.hazard_id, now)
-        record, = records
-        if sent:
-            await record_risk_assessments(db, await lock_risk_vehicles(db, [request.recipient_vehicle_id]))
-        await db.commit()
-        return message_response(record, record.expires_at > now)
+    now, sender, nearby = await share_context(db, sim, request.sender_vehicle_id)
+    peers = [(peer, meters) for peer, meters in nearby if peer.vehicle_id == request.recipient_vehicle_id]
+    if not peers:
+        raise HTTPException(409, "Recipient is outside the active sharing range")
+    records, sent = await deliver_hazard(db, sender, peers, request.hazard_id, now)
+    record, = records
+    if sent:
+        await record_risk_assessments(db, await lock_risk_vehicles(db, [request.recipient_vehicle_id]))
+    return message_response(record, record.expires_at > now)
 
 
 @router.post("/broadcast", response_model=HazardBroadcastResult)
 async def broadcast_v2v_message(
     request: HazardBroadcast,
     db: AsyncSession = Depends(get_db),
-    sim: Simulation = Depends(get_simulation),
+    sim: Simulation = Depends(get_simulation_for_update),
 ):
-    async with sim.lock:
-        now, sender, peers = await share_context(db, sim, request.sender_vehicle_id)
-        records, sent = await deliver_hazard(db, sender, peers, request.hazard_id, now)
-        if sent:
-            await record_risk_assessments(db, await lock_risk_vehicles(
-                db, [peer.vehicle_id for peer, _ in peers],
-            ))
-        await db.commit()
-        return HazardBroadcastResult(sent=sent, already_delivered=len(records) - sent)
+    now, sender, peers = await share_context(db, sim, request.sender_vehicle_id)
+    records, sent = await deliver_hazard(db, sender, peers, request.hazard_id, now)
+    if sent:
+        await record_risk_assessments(db, await lock_risk_vehicles(
+            db, [peer.vehicle_id for peer, _ in peers],
+        ))
+    return HazardBroadcastResult(sent=sent, already_delivered=len(records) - sent)
 
 
 @router.get("/message-types", response_model=list[str])
