@@ -166,7 +166,7 @@ With native PostgreSQL, create a development database and user, then set `DATABA
 ### Run your first simulation
 
 1. Open [Simulation Operations](http://localhost:3000/dashboard/map/operations). Select **Sign in** on the demo banner, then register a driver or sign in with an existing account.
-2. Select **Start simulation**. Keep a simulation view open to advance playback. Select a vehicle on the map to see its current speed and saved advisory.
+2. Select **Start simulation**. Keep a simulation view open to advance playback. Click a vehicle on the map or use **Select vehicle** to see its current speed and saved advisory.
 3. Open [Speed Intelligence](http://localhost:3000/dashboard/speed) to see speed warnings and saved violations. Open [Risk Assessment](http://localhost:3000/dashboard/risk) to see the score breakdown and driver alert history.
 4. To try a two-vehicle run, stop the current simulation and open [V2V Operations](http://localhost:3000/dashboard/v2v/operations). Select **Start two-vehicle simulation**. Use the position shown for **SIM-001** when analyzing a sample clip so the saved hazard is within sharing range.
 5. Back in V2V Operations, select **SIM-001**, choose the saved hazard, and select **Share hazard**. Switch to **SIM-002** to verify the **Live Inbox** and **Message History**. Select SIM-002 in Risk Assessment to see the received hazard’s effect on its score. **Stop simulation** pauses playback and keeps saved history.

@@ -6,6 +6,7 @@ import { DemoLiveMap } from "@/components/dashboard/DemoSafetyViews";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
 import {
   MapPin,
   Truck,
@@ -17,7 +18,6 @@ import {
   RefreshCw,
   Maximize,
   Minimize,
-  Search,
   SlidersHorizontal,
   Eye,
   EyeOff,
@@ -273,13 +273,16 @@ function LiveMapContent() {
       <Card variant="elevated" padding="md">
         <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
           <div className="flex items-center gap-4 flex-wrap">
-            <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-              <Search className="w-4 h-4 text-text-muted" />
-              <input
-                type="text"
-                placeholder="Search location, vehicle, hazard..."
-                className="w-full min-w-0 rounded-xl border border-border bg-background-elevated px-4 py-2 text-body-sm text-text-primary focus:border-transparent focus:outline-none focus:ring-2 focus:ring-primary sm:w-64"
-              />
+            <div className="w-full min-w-0 sm:w-52">
+              <Select aria-label="Select vehicle" value={currentSelection?.id ?? ""} disabled={vehicles.length === 0}
+                onChange={(event) => {
+                  const vehicle = vehicles.find(({ id }) => id === event.currentTarget.value);
+                  if (vehicle) selectItem({ type: "Vehicle", data: vehicle });
+                  else setSelectedItem(null);
+                }}>
+                <option value="">{vehicles.length === 0 ? "No saved vehicles" : "Select vehicle"}</option>
+                {vehicles.map(({ id }) => <option key={id} value={id}>{id}</option>)}
+              </Select>
             </div>
             <div className="flex items-center gap-2 border-l border-border pl-4">
               <Button variant="ghost" size="sm" iconLeft={<MapPin className="w-4 h-4" />} className={cn(mapView === "standard" && "bg-primary/10 text-primary-light")} onClick={() => setMapView("standard")}>
