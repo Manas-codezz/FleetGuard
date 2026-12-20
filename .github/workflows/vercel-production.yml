@@ -1,0 +1,54 @@
+name: Deploy Fleet Guard to Vercel
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: fleetguard-vercel-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository_id == '1499300179'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERCEL_PROJECT_ID: prj_IQYXTaMjobaFERajDRIlnq1eAArn
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@69.6.0
+
+      - name: Authenticate to Vercel
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: team_u0lZ5KBsfN0jwqxD3FVon4GK
+          audience: https://github.com/Manas-codezz
+
+      - name: Deploy the pushed commit
+        shell: bash
+        run: |
+          source_dir=$(mktemp -d)
+          git archive "$GITHUB_SHA" | tar -x -C "$source_dir"
+          vercel deploy "$source_dir" --prod --yes --archive=tgz \
+            --meta "githubActionsCommitSha=$GITHUB_SHA" \
+            --meta "githubActionsRunId=$GITHUB_RUN_ID"
+
+      - name: Verify production readiness
+        shell: bash
+        run: |
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --max-time 30 \
+            https://fleetguard-hackathon.vercel.app/ready | jq -e '.ready and .checks.database'

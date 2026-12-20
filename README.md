@@ -154,8 +154,8 @@ Open the [hosted Fleet Guard dashboard](https://fleetguard-hackathon.vercel.app/
    docker run --rm --env DATABASE_URL fleetguard-vercel alembic -c backend/alembic.ini upgrade head
    ```
 
-4. Connect the GitHub repository in the Vercel project's Git settings and set `main` as the production branch. Each push to `main` starts a production deployment. If a change includes a database migration, apply it before pushing that change to `main`.
-5. In the Vercel Deployments tab, confirm that the production deployment shows the pushed commit. Check `/ready`, then open `/dashboard/`, create a driver account, and follow **Run your first simulation**. Use a short camera clip smaller than 4 MB to leave room for the multipart upload headers within Vercel's request limit.
+4. The [production workflow](.github/workflows/vercel-production.yml) deploys each push to `main` using a short-lived Vercel token. The Vercel CLI OIDC policy scopes deployment access to this workflow, repository, branch, and project. If a change includes a database migration, apply it before pushing that change to `main`.
+5. Check the **Deploy Fleet Guard to Vercel** run in GitHub Actions for the commit and deployment URL. The run checks `/ready`. To exercise the app, open `/dashboard/`, create a driver account, and follow **Run your first simulation**. Use a short camera clip smaller than 4 MB to leave room for the multipart upload headers within Vercel's request limit.
 
 [Vercel Services](https://vercel.com/docs/services) · [Postgres on Vercel](https://vercel.com/docs/postgres) · [Vercel Functions limits](https://vercel.com/docs/functions/limitations)
 
